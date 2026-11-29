@@ -19,6 +19,7 @@ import {
   Upload,
 } from "lucide-react";
 import { type ChangeEvent, type SyntheticEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { findOffenseSheet } from "../data/offenseSheets";
 import { ApiError } from "../services/api";
 import {
   clearStoredAccessToken,
@@ -87,13 +88,6 @@ const STEP_LABELS = [
 
 const CI_REGEX = /^[A-Za-z0-9]+(?:[ -][A-Za-z0-9]+)*$/;
 const PHONE_REGEX = /^\+?[0-9]+(?:[ -][0-9]+)*$/;
-
-const RECEIVER_INSTITUTIONS = [
-  "Ministerio Público (Fiscalía de Materia)",
-  "Policía Boliviana — POFOMA",
-  "Centro Municipal de Zoonosis de Sucre (CEMZOO)",
-  "Gobierno Autónomo Municipal de Sucre (GAM Sucre)",
-] as const;
 
 function countDigits(value: string): number {
   let count = 0;
@@ -415,6 +409,10 @@ export default function ComplaintWizardIsland() {
     }
     return categories.find((item) => item.id === selectedCategoryId) ?? null;
   }, [categories, selectedCategoryId]);
+
+  const selectedSheet = useMemo(() => {
+    return findOffenseSheet(selectedCategory?.subtype_name);
+  }, [selectedCategory]);
 
   const isProfileComplete = useMemo(() => {
     return (
@@ -1338,33 +1336,6 @@ export default function ComplaintWizardIsland() {
                 </fieldset>
               )}
 
-              {selectedCategory && (
-                <div className="mt-6 rounded-2xl border border-primary/25 bg-primary-soft/50 p-4">
-                  <div className="flex items-start gap-2.5">
-                    <Scale aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
-                    <div className="min-w-0">
-                      <p className="m-0 text-xs font-bold uppercase tracking-wide text-primary">
-                        Fundamento Jurídico Automático
-                      </p>
-                      <p className="mt-1 mb-0 text-xs leading-relaxed text-text-primary sm:text-sm">
-                        {selectedCategory.legal_basis}
-                      </p>
-
-                      <details className="mt-2.5">
-                        <summary className="cursor-pointer text-xs font-semibold text-primary">
-                          Ver autoridades competentes receptoras
-                        </summary>
-                        <ul className="mt-2 mb-0 list-disc space-y-1 pl-4 text-xs text-text-secondary">
-                          {RECEIVER_INSTITUTIONS.map((inst) => (
-                            <li key={inst}>{inst}</li>
-                          ))}
-                        </ul>
-                      </details>
-                    </div>
-                  </div>
-                </div>
-              )}
-
               <div className="mt-7 flex flex-wrap justify-end gap-3 border-t border-border pt-5">
                 <button
                   type="button"
@@ -2036,104 +2007,204 @@ export default function ComplaintWizardIsland() {
           )}
         </div>
 
-        <aside className="hidden space-y-4 lg:sticky lg:top-24 lg:col-span-5 lg:block xl:col-span-4">
-          <div className="rounded-3xl border border-primary/20 bg-primary-soft/60 p-5">
-            <div className="flex items-center gap-2 text-primary">
-              <Scale aria-hidden="true" className="h-4 w-4 shrink-0" />
-              <h2 className="m-0 font-display text-sm font-bold">
-                Sustento Legal Aplicable
-              </h2>
-            </div>
+        <aside
+          className={[
+            "space-y-4 lg:sticky lg:top-24 lg:col-span-5 lg:block xl:col-span-4",
+            step === 1 ? "block" : "hidden",
+          ].join(" ")}
+        >
+          {step === 1 ? (
+            <section
+              aria-live="polite"
+              className="rounded-3xl border border-border bg-bg-surface p-5 shadow-xs sm:p-6"
+            >
+              {selectedCategory && selectedSheet ? (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+                    <div className="flex items-center gap-2">
+                      <Scale
+                        aria-hidden="true"
+                        className={`h-4 w-4 shrink-0 ${
+                          selectedSheet.mainType === "BIOCIDIO" ? "text-sos" : "text-primary"
+                        }`}
+                      />
+                      <h2 className="m-0 font-display text-base font-bold text-text-primary">
+                        {selectedSheet.title}
+                      </h2>
+                    </div>
+                    <span
+                      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                        OFFENSE_MAIN_TYPE_META[selectedSheet.mainType].badgeClass
+                      }`}
+                    >
+                      {selectedSheet.mainType === "BIOCIDIO" ? "Ficha de Biocidio" : "Ficha de Maltrato"}
+                    </span>
+                  </div>
 
-            {selectedCategory ? (
-              <div className="mt-3 space-y-2 text-sm">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-                      OFFENSE_MAIN_TYPE_META[selectedCategory.main_type].badgeClass
+                  <p className="m-0 text-xs leading-relaxed text-text-primary sm:text-[13px]">
+                    {selectedSheet.definition}
+                  </p>
+
+                  <div
+                    className={`rounded-2xl border p-3.5 ${
+                      selectedSheet.mainType === "BIOCIDIO"
+                        ? "border-sos/20 bg-sos-soft/45"
+                        : "border-primary/20 bg-primary-soft/50"
                     }`}
                   >
-                    {selectedCategory.main_type}
-                  </span>
-                  <span className="font-semibold text-text-primary">
-                    {selectedCategory.subtype_name}
-                  </span>
+                    <h3
+                      className={`m-0 font-display text-xs font-bold uppercase tracking-wide ${
+                        selectedSheet.mainType === "BIOCIDIO" ? "text-sos-text" : "text-primary"
+                      }`}
+                    >
+                      ¿Cómo podría constituir un delito?
+                    </h3>
+                    <p className="mt-1.5 mb-0 text-xs leading-relaxed text-text-primary">
+                      {selectedSheet.crimeAnalysis}
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl border border-border bg-bg-canvas p-3.5">
+                    <h3 className="m-0 font-display text-xs font-bold uppercase tracking-wide text-text-secondary">
+                      Ejemplo hipotético
+                    </h3>
+                    <p className="mt-1.5 mb-0 text-xs leading-relaxed text-text-secondary">
+                      {selectedSheet.hypotheticalExample}
+                    </p>
+                  </div>
                 </div>
-                <p className="m-0 text-xs leading-relaxed text-text-primary">
-                  {selectedCategory.legal_basis}
-                </p>
-              </div>
-            ) : selectedMainType ? (
-              <div className="mt-3 space-y-1 text-xs">
-                <p className="m-0 font-semibold text-primary">
-                  {OFFENSE_MAIN_TYPE_META[selectedMainType].article}
-                </p>
-                <p className="m-0 text-text-secondary">
-                  Elige la modalidad específica para completar el encuadre legal.
-                </p>
-              </div>
-            ) : (
-              <p className="mt-3 mb-0 text-xs leading-relaxed text-text-secondary">
-                Selecciona el tipo de hecho en el Paso 1 para vincular Ley N.º 700/2015, Código
-                Penal Arts. 350 bis / 350 ter y Ley Municipal N.º 252/2022.
-              </p>
-            )}
-          </div>
+              ) : selectedMainType ? (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2 text-primary">
+                    <Scale aria-hidden="true" className="h-4 w-4 shrink-0" />
+                    <h2 className="m-0 font-display text-sm font-bold text-text-primary">
+                      {OFFENSE_MAIN_TYPE_META[selectedMainType].label}
+                    </h2>
+                  </div>
+                  <p className="m-0 text-xs font-semibold text-primary">
+                    {OFFENSE_MAIN_TYPE_META[selectedMainType].article}
+                  </p>
+                  <p className="m-0 text-xs leading-relaxed text-text-secondary">
+                    Elige una modalidad del Paso B para ver su ficha completa: definición, cuándo
+                    podría constituir delito y un ejemplo hipotético.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2 text-primary">
+                    <Scale aria-hidden="true" className="h-4 w-4 shrink-0" />
+                    <h2 className="m-0 font-display text-sm font-bold text-text-primary">
+                      Ficha de Maltrato o Biocidio
+                    </h2>
+                  </div>
+                  <p className="m-0 text-xs leading-relaxed text-text-secondary">
+                    Selecciona el tipo principal en el Paso A y luego la modalidad específica en el
+                    Paso B para consultar su descripción, encuadre penal y ejemplo hipotético.
+                  </p>
+                </div>
+              )}
+            </section>
+          ) : (
+            <>
+              <div className="rounded-3xl border border-primary/20 bg-primary-soft/60 p-5">
+                <div className="flex items-center gap-2 text-primary">
+                  <Scale aria-hidden="true" className="h-4 w-4 shrink-0" />
+                  <h2 className="m-0 font-display text-sm font-bold">
+                    Sustento Legal Aplicable
+                  </h2>
+                </div>
 
-          <div className="rounded-3xl border border-border bg-bg-surface p-5 shadow-xs">
-            <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
-              <div className="flex items-center gap-2">
-                <FileText aria-hidden="true" className="h-4 w-4 text-primary" />
-                <h2 className="m-0 font-display text-sm font-bold text-text-primary">
-                  Resumen · Documento de Denuncia
-                </h2>
-              </div>
-              <span className="rounded-full bg-bg-canvas px-2 py-0.5 text-[11px] font-semibold text-text-secondary">
-                {submittedComplaint ? "EMITIDO" : "BORRADOR"}
-              </span>
-            </div>
-
-            <dl className="m-0 mt-3 space-y-2.5 text-xs">
-              <div>
-                <dt className="font-semibold text-text-secondary">Denunciante</dt>
-                <dd className="m-0 mt-0.5 text-text-primary">
-                  {fullName.trim() || currentUser?.full_name || "Pendiente"}
-                  {ciNumber.trim() ? (
-                    <span className="tabular-nums text-text-secondary"> · C.I. {ciNumber.trim()}</span>
-                  ) : null}
-                </dd>
-              </div>
-
-              <div>
-                <dt className="font-semibold text-text-secondary">Tipificación</dt>
-                <dd className="m-0 mt-0.5 text-text-primary">
-                  {selectedCategory
-                    ? `${selectedCategory.main_type} — ${selectedCategory.subtype_name}`
-                    : selectedMainType ?? "Por seleccionar"}
-                </dd>
-              </div>
-
-              <div>
-                <dt className="font-semibold text-text-secondary">Fecha y lugar</dt>
-                <dd className="tabular-nums m-0 mt-0.5 text-text-primary">
-                  {formatLocalDateTimeInputDisplay(incidentDateLocal)} ·{" "}
-                  {incidentAddress.trim() || "Por completar"}
-                </dd>
-                {latitude !== null && longitude !== null && (
-                  <dd className="tabular-nums m-0 mt-0.5 text-[11px] text-secondary-text">
-                    GPS: {latitude.toFixed(5)}, {longitude.toFixed(5)}
-                  </dd>
+                {selectedCategory ? (
+                  <div className="mt-3 space-y-2 text-sm">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+                          OFFENSE_MAIN_TYPE_META[selectedCategory.main_type].badgeClass
+                        }`}
+                      >
+                        {selectedCategory.main_type}
+                      </span>
+                      <span className="font-semibold text-text-primary">
+                        {selectedCategory.subtype_name}
+                      </span>
+                    </div>
+                    <p className="m-0 text-xs leading-relaxed text-text-primary">
+                      {selectedCategory.legal_basis}
+                    </p>
+                  </div>
+                ) : selectedMainType ? (
+                  <div className="mt-3 space-y-1 text-xs">
+                    <p className="m-0 font-semibold text-primary">
+                      {OFFENSE_MAIN_TYPE_META[selectedMainType].article}
+                    </p>
+                    <p className="m-0 text-text-secondary">
+                      Elige la modalidad específica para completar el encuadre legal.
+                    </p>
+                  </div>
+                ) : (
+                  <p className="mt-3 mb-0 text-xs leading-relaxed text-text-secondary">
+                    Selecciona el tipo de hecho en el Paso 1 para vincular Ley N.º 700/2015, Código
+                    Penal Arts. 350 bis / 350 ter y Ley Municipal N.º 252/2022.
+                  </p>
                 )}
               </div>
 
-              <div>
-                <dt className="font-semibold text-text-secondary">Anexo Fotográfico</dt>
-                <dd className="tabular-nums m-0 mt-0.5 text-text-primary">
-                  {evidences.length} / {MAX_PHOTOS_PER_COMPLAINT} fotografía(s)
-                </dd>
+              <div className="rounded-3xl border border-border bg-bg-surface p-5 shadow-xs">
+                <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
+                  <div className="flex items-center gap-2">
+                    <FileText aria-hidden="true" className="h-4 w-4 text-primary" />
+                    <h2 className="m-0 font-display text-sm font-bold text-text-primary">
+                      Resumen · Documento de Denuncia
+                    </h2>
+                  </div>
+                  <span className="rounded-full bg-bg-canvas px-2 py-0.5 text-[11px] font-semibold text-text-secondary">
+                    {submittedComplaint ? "EMITIDO" : "BORRADOR"}
+                  </span>
+                </div>
+
+                <dl className="m-0 mt-3 space-y-2.5 text-xs">
+                  <div>
+                    <dt className="font-semibold text-text-secondary">Denunciante</dt>
+                    <dd className="m-0 mt-0.5 text-text-primary">
+                      {fullName.trim() || currentUser?.full_name || "Pendiente"}
+                      {ciNumber.trim() ? (
+                        <span className="tabular-nums text-text-secondary"> · C.I. {ciNumber.trim()}</span>
+                      ) : null}
+                    </dd>
+                  </div>
+
+                  <div>
+                    <dt className="font-semibold text-text-secondary">Tipificación</dt>
+                    <dd className="m-0 mt-0.5 text-text-primary">
+                      {selectedCategory
+                        ? `${selectedCategory.main_type} — ${selectedCategory.subtype_name}`
+                        : selectedMainType ?? "Por seleccionar"}
+                    </dd>
+                  </div>
+
+                  <div>
+                    <dt className="font-semibold text-text-secondary">Fecha y lugar</dt>
+                    <dd className="tabular-nums m-0 mt-0.5 text-text-primary">
+                      {formatLocalDateTimeInputDisplay(incidentDateLocal)} ·{" "}
+                      {incidentAddress.trim() || "Por completar"}
+                    </dd>
+                    {latitude !== null && longitude !== null && (
+                      <dd className="tabular-nums m-0 mt-0.5 text-[11px] text-secondary-text">
+                        GPS: {latitude.toFixed(5)}, {longitude.toFixed(5)}
+                      </dd>
+                    )}
+                  </div>
+
+                  <div>
+                    <dt className="font-semibold text-text-secondary">Anexo Fotográfico</dt>
+                    <dd className="tabular-nums m-0 mt-0.5 text-text-primary">
+                      {evidences.length} / {MAX_PHOTOS_PER_COMPLAINT} fotografía(s)
+                    </dd>
+                  </div>
+                </dl>
               </div>
-            </dl>
-          </div>
+            </>
+          )}
         </aside>
       </div>
 

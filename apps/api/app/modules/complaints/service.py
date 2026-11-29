@@ -70,20 +70,23 @@ DEFAULT_OFFENSE_CATEGORIES: tuple[tuple[OffenseMainType, str, str], ...] = (
     (OffenseMainType.MALTRATO, "Maltrato físico", _MALTRATO_LEGAL_BASIS),
     (OffenseMainType.MALTRATO, "Maltrato psicológico", _MALTRATO_LEGAL_BASIS),
     (OffenseMainType.MALTRATO, "Maltrato por negligencia", _MALTRATO_LEGAL_BASIS),
-    (OffenseMainType.MALTRATO, "Abandono", _MALTRATO_LEGAL_BASIS),
-    (OffenseMainType.MALTRATO, "Explotación", _MALTRATO_LEGAL_BASIS),
+    (OffenseMainType.MALTRATO, "Explotación animal", _MALTRATO_LEGAL_BASIS),
     (OffenseMainType.MALTRATO, "Maltrato por confinamiento", _MALTRATO_LEGAL_BASIS),
-    (
-        OffenseMainType.MALTRATO,
-        "Maltrato sanitario (falta de atención médica)",
-        _MALTRATO_LEGAL_BASIS,
-    ),
-    (OffenseMainType.MALTRATO, "Maltrato sexual", _MALTRATO_LEGAL_BASIS),
     (OffenseMainType.BIOCIDIO, "Biocidio por ensañamiento", _BIOCIDIO_LEGAL_BASIS),
     (OffenseMainType.BIOCIDIO, "Biocidio por motivos fútiles", _BIOCIDIO_LEGAL_BASIS),
     (OffenseMainType.BIOCIDIO, "Biocidio múltiple (varios animales)", _BIOCIDIO_LEGAL_BASIS),
     (OffenseMainType.BIOCIDIO, "Biocidio como consecuencia de maltrato", _BIOCIDIO_LEGAL_BASIS),
     (OffenseMainType.BIOCIDIO, "Biocidio por crueldad", _BIOCIDIO_LEGAL_BASIS),
+)
+
+_ACTIVE_SUBTYPE_NAMES: tuple[str, ...] = tuple(
+    subtype_name for _, subtype_name, _ in DEFAULT_OFFENSE_CATEGORIES
+)
+
+_DEPRECATED_SUBTYPE_NAMES: tuple[str, ...] = (
+    "Abandono",
+    "Maltrato sanitario (falta de atención médica)",
+    "Maltrato sexual",
 )
 
 MIN_PHOTOS_PER_COMPLAINT = 1
@@ -103,16 +106,43 @@ _ALLOWED_DATA_IMAGE_PREFIXES: tuple[str, ...] = (
 
 
 def ensure_offense_categories_seeded(session: Session) -> None:
-    """Idempotently seed the 13 statutory Maltrato and Biocidio offense modalities."""
-    existing_names = set(session.exec(select(OffenseCategory.subtype_name)).all())
+    """Idempotently seed the 10 statutory Maltrato and Biocidio offense modalities."""
+    categories = list(session.exec(select(OffenseCategory)).all())
+    by_name = {cat.subtype_name: cat for cat in categories}
+    mutated = False
+
+    legacy_exploitation = by_name.get("Explotación")
+    if legacy_exploitation is not None and "Explotación animal" not in by_name:
+        legacy_exploitation.subtype_name = "Explotación animal"
+        session.add(legacy_exploitation)
+        by_name["Explotación animal"] = legacy_exploitation
+        del by_name["Explotación"]
+        mutated = True
+
+    for deprecated_name in _DEPRECATED_SUBTYPE_NAMES:
+        deprecated_cat = by_name.get(deprecated_name)
+        if deprecated_cat is None or deprecated_cat.id is None:
+            continue
+        has_complaints = session.exec(
+            select(Complaint.id).where(Complaint.offense_category_id == deprecated_cat.id).limit(1)
+        ).first()
+        if has_complaints is None:
+            session.delete(deprecated_cat)
+            del by_name[deprecated_name]
+            mutated = True
+
     missing = [
         OffenseCategory(main_type=main_type, subtype_name=subtype_name, legal_basis=legal_basis)
         for main_type, subtype_name, legal_basis in DEFAULT_OFFENSE_CATEGORIES
-        if subtype_name not in existing_names
+        if subtype_name not in by_name
     ]
-    if not missing:
+    if missing:
+        session.add_all(missing)
+        mutated = True
+
+    if not mutated:
         return
-    session.add_all(missing)
+
     try:
         session.commit()
     except IntegrityError:
@@ -126,7 +156,9 @@ def list_offense_categories(
 ) -> list[OffenseCategory]:
     """Return seeded legal offense categories optionally filtered by main_type."""
     ensure_offense_categories_seeded(session)
-    stmt = select(OffenseCategory)
+    stmt = select(OffenseCategory).where(
+        OffenseCategory.subtype_name.in_(_ACTIVE_SUBTYPE_NAMES)  # type: ignore[attr-defined]
+    )
     if main_type is not None:
         stmt = stmt.where(OffenseCategory.main_type == main_type)
     stmt = stmt.order_by(sa.asc(OffenseCategory.id))  # type: ignore[arg-type]

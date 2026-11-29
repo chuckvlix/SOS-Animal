@@ -301,16 +301,16 @@ def test_categories_seeded_idempotently_and_filterable(
     api_client: TestClient,
     db_session: Session,
 ) -> None:
-    """Catalog returns 13 statutory categories (8 MALTRATO, 5 BIOCIDIO) without duplicates."""
+    """Catalog returns 10 statutory categories (5 MALTRATO, 5 BIOCIDIO) without duplicates."""
     first = api_client.get("/api/v1/complaints/categories")
     assert first.status_code == 200
     all_categories = first.json()
-    assert len(all_categories) == 13
+    assert len(all_categories) == 10
 
     complaints_service.ensure_offense_categories_seeded(db_session)
     second = api_client.get("/api/v1/complaints/categories")
     assert second.status_code == 200
-    assert len(second.json()) == 13
+    assert len(second.json()) == 10
 
     maltrato = api_client.get(
         "/api/v1/complaints/categories",
@@ -322,8 +322,16 @@ def test_categories_seeded_idempotently_and_filterable(
     )
     assert maltrato.status_code == 200
     assert biocidio.status_code == 200
-    assert len(maltrato.json()) == 8
+    assert len(maltrato.json()) == 5
     assert len(biocidio.json()) == 5
+    maltrato_names = {item["subtype_name"] for item in maltrato.json()}
+    assert maltrato_names == {
+        "Maltrato físico",
+        "Maltrato psicológico",
+        "Maltrato por negligencia",
+        "Explotación animal",
+        "Maltrato por confinamiento",
+    }
     assert all("350 bis" in item["legal_basis"] for item in maltrato.json())
     assert all("350 ter" in item["legal_basis"] for item in biocidio.json())
 
