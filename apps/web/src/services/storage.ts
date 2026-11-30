@@ -6,7 +6,7 @@ import type {
 import { apiRequest } from "./api";
 
 export const MAX_EVIDENCE_FILE_SIZE_BYTES = 25 * 1024 * 1024;
-export const MIN_PHOTOS_PER_COMPLAINT = 1;
+export const MIN_PHOTOS_PER_COMPLAINT = 0;
 export const MAX_PHOTOS_PER_COMPLAINT = 3;
 
 export const ALLOWED_EVIDENCE_MIME_TYPES = [

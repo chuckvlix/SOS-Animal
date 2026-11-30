@@ -9,7 +9,7 @@
 
 ### Delimitación Operativa e Institucional
 * **Administración Exclusiva por la Universidad (`admin`):** La plataforma web es mantenida y administrada únicamente por la Universidad. El Centro Municipal de Zoonosis (CEMZOO), SEDES Chuquisaca, el Gobierno Autónomo Municipal de Sucre, la Facultad de Veterinaria de la USFX, el Ministerio Público (Fiscalía) y la Policía Boliviana (POFOMA) colaboran proporcionando información de referencia o reciben las denuncias físicas, pero **no poseen usuarios ni operan dentro del sistema**.
-* **Emisión de Documento de Denuncia en PDF con Anexo Fotográfico:** Para hechos tipificados en el Código Penal (Art. 350 bis y Art. 350 ter), la Ley N.° 700/2015 y la Ley Municipal N.° 252/2022, el sistema guía al ciudadano en **4 pasos interactivos** y genera automáticamente un **Documento de Denuncia** formal en formato PDF con sustento legal, código correlativo (`SOS-XXXXXX-2026`) y un **Anexo Fotográfico** (de 1 a 3 imágenes incrustadas en la última página del PDF), listo para imprimir y presentar ante Fiscalía, POFOMA o CEMZOO. No existe seguimiento de estados posteriores dentro de la plataforma.
+* **Emisión de Documento de Denuncia en PDF con Anexo Fotográfico:** Para hechos tipificados en el Código Penal (Art. 350 bis y Art. 350 ter), la Ley N.° 700/2015 y la Ley Municipal N.° 252/2022, el sistema guía al ciudadano en **4 pasos interactivos** y genera automáticamente un **Documento de Denuncia** formal en formato PDF con sustento legal, código correlativo (`SOS-XXXXXX-2026`) y un **Anexo Fotográfico opcional** (hasta 3 imágenes incrustadas en la última página del PDF), listo para imprimir y presentar ante Fiscalía, POFOMA o CEMZOO. No existe seguimiento de estados posteriores dentro de la plataforma.
 
 ---
 
@@ -113,7 +113,7 @@ sos-animal-sucre/
      * **Calidad UX/UI Transversal:** Aplicar mejoras estéticas, de contenido y de coherencia general en todas las páginas del proyecto.
 2. **Flujo Interactivo e Inmutable de la Denuncia (4 Pasos Ágiles):**
    * **Paso 1 (Tipificación del Hecho):** Selección interactiva de Tipo (`MALTRATO` o `BIOCIDIO`) y Modalidad específica en una misma vista ligera, mostrando automáticamente el fundamento legal aplicable.
-   * **Paso 2 (Hechos, Ubicación y Anexo Fotográfico):** Fecha/hora, dirección, marcador opcional en mini-mapa Leaflet centrado en Sucre (+ botón GPS), relato del hecho y carga opcional de **1 a 3 fotografías** (`JPG/PNG/WEBP`). Se guarda en estado `BORRADOR` (`is_immutable = False`).
+   * **Paso 2 (Hechos, Ubicación y Anexo Fotográfico):** Fecha aproximada, dirección, marcador opcional en mini-mapa Leaflet centrado en Sucre (+ botón GPS), relato del hecho y carga opcional de **hasta 3 fotografías** (`JPG/PNG/WEBP`). Se guarda en estado `BORRADOR` (`is_immutable = False`).
    * **Paso 3 (Datos del Denunciante y Previsualización):** Confirmación de datos del denunciante (`full_name`, `ci_number`, `phone`, `address` autocompletados desde su perfil) y vista previa del **Documento de Denuncia** (con su Anexo Fotográfico).
    * **Paso 4 (Emisión Definitiva y Descarga del PDF):** Al confirmar, pasa a `ENVIADA`, activa `is_immutable = True`, congela el PDF final en MinIO con las fotografías incrustadas en la última hoja y habilita la descarga inmediata junto con las instrucciones para presentarlo ante Fiscalía, POFOMA o CEMZOO.
 3. **Subida de Fotografías mediante Presigned URLs:**
@@ -145,7 +145,7 @@ sos-animal-sucre/
   * Página estática `/normativa` en Astro: derechos reconocidos por ley, marco penal, obligaciones de tenencia responsable y descarga de fichas educativas y normativa oficial disponible desde `public/docs/derechos/`.
 * **Integrante 4 (Asistente Interactivo de 4 Pasos, Auth UI y Panel Universitario):**
   * Pantallas de Login (`/login`), Registro ligero (`/registro`), `MainLayout.astro` (con botón explícito `Cerrar sesión`) y `PanelLayout.astro` (con **sidebar izquierdo** exclusivo para `/panel/*`).
-  * Isla de React para el **Asistente de Denuncia en 4 pasos (`/denunciar`)**, optimizado para móvil (interactivo y sin saturación visual): tipificación unificada, mini-mapa Leaflet en Sucre, carga de 1 a 3 fotos para el Anexo Fotográfico, previsualización y descarga del PDF.
+  * Isla de React para el **Asistente de Denuncia en 4 pasos (`/denunciar`)**, optimizado para móvil (interactivo y sin saturación visual): tipificación unificada, mini-mapa Leaflet en Sucre, carga opcional de hasta 3 fotos para el Anexo Fotográfico, previsualización y descarga del PDF.
   * Historial ciudadano (`/mis-denuncias`) y vistas del Panel Universitario para `admin`: registro histórico y estadístico de denuncias (`/panel/denuncias`) y gestión de usuarios (`/panel/usuarios`).
 
 ---

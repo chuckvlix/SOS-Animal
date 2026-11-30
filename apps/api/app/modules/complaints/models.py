@@ -57,6 +57,9 @@ class Complaint(SQLModel, table=True):
     incident_address: str = Field(max_length=255)
     latitude: float | None = Field(default=None)
     longitude: float | None = Field(default=None)
+    accused_name: str = Field(default="Autor o autores", max_length=200)
+    accused_address: str | None = Field(default=None, max_length=255)
+    animal_description: str | None = Field(default=None, sa_type=sa.Text)
     description: str = Field(sa_type=sa.Text)
     status: ComplaintStatus = Field(
         default=ComplaintStatus.BORRADOR,

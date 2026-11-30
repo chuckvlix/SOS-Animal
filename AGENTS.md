@@ -16,7 +16,7 @@ Este archivo define las reglas obligatorias de arquitectura, seguridad, tipado y
 2. **Aclaración Socrática ante Ambigüedades:**
    * Si una instrucción del desarrollador presenta ambigüedades de negocio, validación jurídica o flujo de interfaz, formula **1 o 2 preguntas concretas** antes de generar bloques extensos de código.
 3. **Pruebas Automatizadas (TDD / Verificación):**
-   * Toda lógica crítica de negocio en `apps/api` (generación y bloqueo de inmutabilidad de denuncias, límite de 1 a 3 fotografías, validación de roles RBAC y generación de URLs pre-firmadas) debe incluir pruebas unitarias o de integración en `apps/api/tests/` ejecutables con `pytest`.
+   * Toda lógica crítica de negocio en `apps/api` (generación y bloqueo de inmutabilidad de denuncias, límite opcional de hasta 3 fotografías, validación de roles RBAC y generación de URLs pre-firmadas) debe incluir pruebas unitarias o de integración en `apps/api/tests/` ejecutables con `pytest`.
 
 ---
 

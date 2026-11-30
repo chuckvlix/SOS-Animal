@@ -407,10 +407,51 @@ def test_draft_crud_validation_and_ownership_isolation(
     assert draft["is_immutable"] is False
     assert draft["tracking_code"] is None
     assert draft["offense_category"]["id"] == category_id
+    assert draft["accused_name"] == "Autor o autores"
+    assert draft["accused_address"] is None
+    assert draft["animal_description"] is None
+
+    blank_accused = api_client.post(
+        "/api/v1/complaints",
+        headers=owner_headers,
+        json={
+            "offense_category_id": category_id,
+            "incident_date": _past_iso(),
+            "incident_address": "Calle Junín 120",
+            "accused_name": "",
+            "description": "Animal abandonado sin acceso a agua ni alimento.",
+        },
+    )
+    assert blank_accused.status_code == 201
+    assert blank_accused.json()["accused_name"] == "Autor o autores"
+
+    updated_extra = api_client.patch(
+        f"/api/v1/complaints/{draft['id']}",
+        headers=owner_headers,
+        json={
+            "accused_name": "   ",
+            "accused_address": "Calle Junín N.º 120",
+            "animal_description": "Perro mestizo mediano color café",
+        },
+    )
+    assert updated_extra.status_code == 200
+    extra_json = updated_extra.json()
+    assert extra_json["accused_name"] == "Autor o autores"
+    assert extra_json["accused_address"] == "Calle Junín N.º 120"
+    assert extra_json["animal_description"] == "Perro mestizo mediano color café"
+
+    cleared_address = api_client.patch(
+        f"/api/v1/complaints/{draft['id']}",
+        headers=owner_headers,
+        json={"accused_address": "   "},
+    )
+    assert cleared_address.status_code == 200
+    assert cleared_address.json()["accused_address"] is None
 
     my_list = api_client.get("/api/v1/complaints/me", headers=owner_headers)
     assert my_list.status_code == 200
-    assert [item["id"] for item in my_list.json()] == [draft_id]
+    listed_ids = [item["id"] for item in my_list.json()]
+    assert draft_id in listed_ids
 
     assert (
         api_client.get(f"/api/v1/complaints/{draft_id}", headers=other_headers).status_code == 403
@@ -669,7 +710,7 @@ def test_submit_requires_complete_profile_then_locks_immutability_and_generates_
     public_s3: StubS3Client,
     internal_s3: StubS3Client,
 ) -> None:
-    """Enforce 1-3 photos and complete profile, embed photo annex, and freeze draft."""
+    """Allow 0-3 photos and complete profile, embed photo annex, and freeze draft."""
     category_id = api_client.get("/api/v1/complaints/categories").json()[8]["id"]
     incomplete_user = _create_user(
         db_session,
@@ -724,14 +765,6 @@ def test_submit_requires_complete_profile_then_locks_immutability_and_generates_
     )
     assert profile_patch.status_code == 200
 
-    draft_no_photos = _create_draft_via_api(api_client, headers, category_id)
-    blocked_no_photos = api_client.post(
-        f"/api/v1/complaints/{draft_no_photos['id']}/submit",
-        headers=headers,
-    )
-    assert blocked_no_photos.status_code == 400
-    assert "photographs" in blocked_no_photos.json()["detail"]
-
     submitted = api_client.post(f"/api/v1/complaints/{draft_id}/submit", headers=headers)
     assert submitted.status_code == 200, submitted.text
     sub_data = submitted.json()
@@ -741,6 +774,15 @@ def test_submit_requires_complete_profile_then_locks_immutability_and_generates_
     assert sub_data["tracking_code"] == f"SOS-000001-{year}"
     assert sub_data["pdf_url"] == f"complaints/{draft_id}/SOS-000001-{year}.pdf"
     assert sub_data["submitted_at"] is not None
+
+    draft_no_photos = _create_draft_via_api(api_client, headers, category_id)
+    submitted_no_photos = api_client.post(
+        f"/api/v1/complaints/{draft_no_photos['id']}/submit",
+        headers=headers,
+    )
+    assert submitted_no_photos.status_code == 200
+    assert submitted_no_photos.json()["status"] == "ENVIADA"
+    assert submitted_no_photos.json()["evidences"] == []
 
     uploaded = internal_s3.uploaded_objects[("sos-documents", sub_data["pdf_url"])]
     assert uploaded["ContentType"] == "application/pdf"

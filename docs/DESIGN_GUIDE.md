@@ -143,7 +143,7 @@ La plataforma separa claramente la experiencia del **Portal Ciudadano** (`MainLa
 3. **Stepper de Progreso (Flujo Interactivo de 4 Pasos):**
    * Dividir el proceso de denuncia en **4 pasos claros y ligeros** para evitar fatiga en el ciudadano:
      1. `1. Tipificación` (Selección interactiva de `MALTRATO` o `BIOCIDIO` + Modalidad específica + visualización inmediata del fundamento legal)
-     2. `2. Hechos y Fotos` (Fecha/hora, dirección, pin opcional en mini-mapa Leaflet en Sucre, relato y subida de **1 a 3 fotografías** para el Anexo Fotográfico; guardado en `BORRADOR`)
+     2. `2. Hechos y Fotos` (Fecha aproximada, dirección, pin opcional en mini-mapa Leaflet en Sucre, relato y subida opcional de **hasta 3 fotografías** para el Anexo Fotográfico; guardado en `BORRADOR`)
      3. `3. Denunciante y Revisión` (Datos obligatorios del denunciante —CI, teléfono y domicilio— y vista previa del Documento de Denuncia)
      4. `4. Descarga de PDF` (Emisión inmutable `ENVIADA`, generación del PDF final con Anexo Fotográfico en la última hoja y descarga inmediata)
    * Estados del *Stepper*:

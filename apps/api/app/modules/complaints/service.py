@@ -89,7 +89,7 @@ _DEPRECATED_SUBTYPE_NAMES: tuple[str, ...] = (
     "Maltrato sexual",
 )
 
-MIN_PHOTOS_PER_COMPLAINT = 1
+MIN_PHOTOS_PER_COMPLAINT = 0
 MAX_PHOTOS_PER_COMPLAINT = 3
 
 _EVIDENCE_ALLOWED_MIMES: dict[EvidenceType, frozenset[str]] = {
@@ -244,6 +244,9 @@ def create_draft_complaint(
         incident_address=payload.incident_address,
         latitude=payload.latitude,
         longitude=payload.longitude,
+        accused_name=payload.accused_name,
+        accused_address=payload.accused_address,
+        animal_description=payload.animal_description,
         description=payload.description,
         status=ComplaintStatus.BORRADOR,
         is_immutable=False,
@@ -539,6 +542,13 @@ def _format_utc(value: datetime | None, fallback: str) -> str:
     return normalized.strftime("%Y-%m-%d %H:%M UTC")
 
 
+def _format_utc_date(value: datetime | None, fallback: str) -> str:
+    if value is None:
+        return fallback
+    normalized = value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+    return normalized.strftime("%Y-%m-%d")
+
+
 class _RestrictedURLFetcher:
     """Callable URL fetcher allowing only safe base64 image data URIs inside WeasyPrint."""
 
@@ -599,12 +609,17 @@ def _build_minimal_pdf_bytes(
         f"Tipificacion: {category.main_type.value} - {category.subtype_name}",
         f"Fundamento legal: {category.legal_basis}",
         f"Lugar del hecho: {complaint.incident_address}",
-        f"Fecha del hecho: {_format_utc(complaint.incident_date, '')}",
+        f"Fecha aproximada del hecho: {_format_utc_date(complaint.incident_date, '')}",
+        f"Denunciado(s): {complaint.accused_name}",
     ]
+    if complaint.accused_address:
+        raw_lines.append(f"Domicilio para notificacion: {complaint.accused_address}")
     if complaint.latitude is not None and complaint.longitude is not None:
         raw_lines.append(f"Coordenadas GPS: {complaint.latitude}, {complaint.longitude}")
     raw_lines.append("Relato de los hechos:")
     raw_lines.append(complaint.description)
+    if complaint.animal_description:
+        raw_lines.append(f"Animal(es) afectado(s): {complaint.animal_description}")
     raw_lines.append(f"Fotografias adjuntas ({len(complaint.evidences)}):")
     if complaint.evidences:
         raw_lines.append("ANEXO FOTOGRAFICO")
@@ -728,10 +743,13 @@ def render_complaint_html(
         main_type=category.main_type.value,
         subtype_name=category.subtype_name,
         legal_basis=category.legal_basis,
-        incident_date=_format_utc(complaint.incident_date, ""),
+        incident_date=_format_utc_date(complaint.incident_date, ""),
         incident_address=complaint.incident_address,
         latitude=complaint.latitude,
         longitude=complaint.longitude,
+        accused_name=complaint.accused_name,
+        accused_address=complaint.accused_address,
+        animal_description=complaint.animal_description,
         description=complaint.description,
         evidences=[
             {
@@ -881,13 +899,10 @@ def submit_complaint(
         )
 
     photo_count = len(complaint.evidences)
-    if photo_count < MIN_PHOTOS_PER_COMPLAINT or photo_count > MAX_PHOTOS_PER_COMPLAINT:
+    if photo_count > MAX_PHOTOS_PER_COMPLAINT:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=(
-                f"Attach between {MIN_PHOTOS_PER_COMPLAINT} and "
-                f"{MAX_PHOTOS_PER_COMPLAINT} photographs before submitting the complaint."
-            ),
+            detail=f"Attach at most {MAX_PHOTOS_PER_COMPLAINT} photographs before submitting the complaint.",
         )
 
     submission_time = utc_now()

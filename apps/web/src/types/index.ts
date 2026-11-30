@@ -83,6 +83,9 @@ export interface ComplaintRead {
   incident_address: string;
   latitude: number | null;
   longitude: number | null;
+  accused_name: string;
+  accused_address: string | null;
+  animal_description: string | null;
   description: string;
   status: ComplaintStatus;
   is_immutable: boolean;
@@ -99,6 +102,9 @@ export interface ComplaintCreateRequest {
   incident_address: string;
   latitude?: number | null;
   longitude?: number | null;
+  accused_name?: string | null;
+  accused_address?: string | null;
+  animal_description?: string | null;
   description: string;
 }
 
@@ -108,6 +114,9 @@ export interface ComplaintUpdateRequest {
   incident_address?: string;
   latitude?: number | null;
   longitude?: number | null;
+  accused_name?: string | null;
+  accused_address?: string | null;
+  animal_description?: string | null;
   description?: string;
 }
 

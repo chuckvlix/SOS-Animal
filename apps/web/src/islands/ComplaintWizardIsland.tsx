@@ -30,10 +30,10 @@ import {
 import {
   COMPLAINT_STATUS_META,
   OFFENSE_MAIN_TYPE_META,
-  formatLocalDateTimeInputDisplay,
-  getCurrentLocalDateTimeInputValue,
+  formatLocalDateInputDisplay,
+  getCurrentLocalDateInputValue,
   openPresignedPdfDownload,
-  toLocalDateTimeInputValue,
+  toLocalDateInputValue,
 } from "../services/complaintLabels";
 import {
   attachComplaintEvidence,
@@ -108,14 +108,13 @@ function validateFieldValue(field: WizardFieldKey, rawValue: string): string | u
   switch (field) {
     case "incidentDateLocal": {
       if (!rawValue) {
-        return "Indica la fecha y hora aproximada en que ocurrió el hecho.";
+        return "Indica la fecha aproximada en que ocurrió el hecho.";
       }
-      const parsedDate = new Date(rawValue);
-      if (Number.isNaN(parsedDate.getTime())) {
-        return "La fecha y hora del hecho no es válida.";
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(rawValue)) {
+        return "La fecha del hecho no es válida.";
       }
-      if (parsedDate.getTime() > Date.now()) {
-        return "La fecha y hora del hecho no puede estar en el futuro.";
+      if (rawValue > getCurrentLocalDateInputValue()) {
+        return "La fecha del hecho no puede estar en el futuro.";
       }
       return undefined;
     }
@@ -208,11 +207,14 @@ export default function ComplaintWizardIsland() {
   const [selectedMainType, setSelectedMainType] = useState<OffenseMainType | null>(null);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
 
-  const [incidentDateLocal, setIncidentDateLocal] = useState(getCurrentLocalDateTimeInputValue);
+  const [incidentDateLocal, setIncidentDateLocal] = useState(getCurrentLocalDateInputValue);
   const [incidentAddress, setIncidentAddress] = useState("");
   const [latitude, setLatitude] = useState<number | null>(null);
   const [longitude, setLongitude] = useState<number | null>(null);
   const [mapExpanded, setMapExpanded] = useState(false);
+  const [accusedName, setAccusedName] = useState("");
+  const [accusedAddress, setAccusedAddress] = useState("");
+  const [animalDescription, setAnimalDescription] = useState("");
   const [description, setDescription] = useState("");
 
   const [fullName, setFullName] = useState("");
@@ -313,13 +315,16 @@ export default function ComplaintWizardIsland() {
               setSelectedMainType(loaded.offense_category.main_type);
               setSelectedCategoryId(loaded.offense_category.id);
             }
-            setIncidentDateLocal(toLocalDateTimeInputValue(loaded.incident_date));
+            setIncidentDateLocal(toLocalDateInputValue(loaded.incident_date));
             setIncidentAddress(loaded.incident_address);
             setLatitude(loaded.latitude);
             setLongitude(loaded.longitude);
             setMapExpanded(loaded.latitude !== null && loaded.longitude !== null);
+            setAccusedName(loaded.accused_name === "Autor o autores" ? "" : loaded.accused_name);
+            setAccusedAddress(loaded.accused_address ?? "");
+            setAnimalDescription(loaded.animal_description ?? "");
             setDescription(loaded.description);
-            setStep(loaded.evidences.length >= MIN_PHOTOS_PER_COMPLAINT ? 3 : 2);
+            setStep(2);
             setDraftWarning("Borrador recuperado. Revisa los datos antes de emitir el Documento de Denuncia.");
           } catch (draftErr) {
             if (cancelled) {
@@ -578,13 +583,16 @@ export default function ComplaintWizardIsland() {
       setStepStatusMessage(null);
 
       try {
-        const isoIncidentDate = new Date(incidentDateLocal).toISOString();
+        const isoIncidentDate = `${incidentDateLocal}T12:00:00Z`;
         const payload = {
           offense_category_id: selectedCategoryId,
           incident_date: isoIncidentDate,
           incident_address: incidentAddress.trim(),
           latitude,
           longitude,
+          accused_name: accusedName.trim() || "Autor o autores",
+          accused_address: accusedAddress.trim() || null,
+          animal_description: animalDescription.trim() || null,
           description: description.trim(),
         };
 
@@ -874,9 +882,9 @@ export default function ComplaintWizardIsland() {
       return;
     }
 
-    if (evidences.length < MIN_PHOTOS_PER_COMPLAINT || evidences.length > MAX_PHOTOS_PER_COMPLAINT) {
+    if (evidences.length > MAX_PHOTOS_PER_COMPLAINT) {
       setStepError(
-        `Debes adjuntar entre ${MIN_PHOTOS_PER_COMPLAINT} y ${MAX_PHOTOS_PER_COMPLAINT} fotografías para generar el Anexo Fotográfico del PDF.`,
+        `Puedes adjuntar hasta ${MAX_PHOTOS_PER_COMPLAINT} fotografías en el Anexo Fotográfico del PDF.`,
       );
       focusStepError();
       return;
@@ -908,9 +916,9 @@ export default function ComplaintWizardIsland() {
       return;
     }
 
-    if (evidences.length < MIN_PHOTOS_PER_COMPLAINT || evidences.length > MAX_PHOTOS_PER_COMPLAINT) {
+    if (evidences.length > MAX_PHOTOS_PER_COMPLAINT) {
       setStepError(
-        `Debes tener entre ${MIN_PHOTOS_PER_COMPLAINT} y ${MAX_PHOTOS_PER_COMPLAINT} fotografías adjuntas antes de emitir el Documento de Denuncia.`,
+        `Puedes tener hasta ${MAX_PHOTOS_PER_COMPLAINT} fotografías adjuntas antes de emitir el Documento de Denuncia.`,
       );
       focusStepError();
       return;
@@ -1009,11 +1017,14 @@ export default function ComplaintWizardIsland() {
     setAlreadySubmittedView(null);
     setSelectedMainType(null);
     setSelectedCategoryId(null);
-    setIncidentDateLocal(getCurrentLocalDateTimeInputValue());
+    setIncidentDateLocal(getCurrentLocalDateInputValue());
     setIncidentAddress("");
     setLatitude(null);
     setLongitude(null);
     setMapExpanded(false);
+    setAccusedName("");
+    setAccusedAddress("");
+    setAnimalDescription("");
     setDescription("");
     setEvidences([]);
     setUploadQueue([]);
@@ -1250,7 +1261,7 @@ export default function ComplaintWizardIsland() {
                 </summary>
                 <p className="mt-2.5 mb-0 text-xs leading-relaxed text-text-secondary">
                   Generarás un <strong>Documento de Denuncia</strong> en PDF con base legal automática y un{" "}
-                  <strong>Anexo Fotográfico</strong> (de 1 a 3 fotos) listo para presentar ante Fiscalía,
+                  <strong>Anexo Fotográfico</strong> opcional (hasta 3 fotos) listo para presentar ante Fiscalía,
                   POFOMA o CEMZOO.
                 </p>
               </details>
@@ -1369,23 +1380,24 @@ export default function ComplaintWizardIsland() {
                   <div>
                     <div className="mb-1.5 flex items-center justify-between gap-2">
                       <label htmlFor="wizard-incident-date" className="text-xs font-semibold text-text-primary">
-                        Fecha y hora aproximada *
+                        Fecha aproximada del hecho *
                       </label>
                       <button
                         type="button"
                         onClick={() => {
-                          setIncidentDateLocal(getCurrentLocalDateTimeInputValue());
+                          setIncidentDateLocal(getCurrentLocalDateInputValue());
                           clearFieldError("incidentDateLocal");
                         }}
                         className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-semibold text-primary underline"
                       >
-                        Usar fecha actual
+                        Usar fecha de hoy
                       </button>
                     </div>
                     <input
                       ref={incidentDateInputRef}
                       id="wizard-incident-date"
-                      type="datetime-local"
+                      type="date"
+                      max={getCurrentLocalDateInputValue()}
                       value={incidentDateLocal}
                       onChange={(e) => {
                         setIncidentDateLocal(e.target.value);
@@ -1427,6 +1439,47 @@ export default function ComplaintWizardIsland() {
                         {fieldErrors.incidentAddress}
                       </p>
                     )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="wizard-accused-name"
+                      className="mb-1.5 block text-xs font-semibold text-text-primary"
+                    >
+                      Nombre del o los denunciados (Opcional)
+                    </label>
+                    <input
+                      id="wizard-accused-name"
+                      type="text"
+                      maxLength={200}
+                      value={accusedName}
+                      onChange={(event) => setAccusedName(event.target.value)}
+                      placeholder="Si no lo conoces, se registrará como 'Autor o autores'"
+                      className="w-full rounded-xl border border-border bg-bg-surface px-3.5 py-2.5 text-sm text-text-primary placeholder:text-text-muted"
+                    />
+                    <p className="mt-1 mb-0 text-[11px] leading-relaxed text-text-secondary">
+                      Si desconoces la identidad, deja este campo vacío.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="wizard-accused-address"
+                      className="mb-1.5 block text-xs font-semibold text-text-primary"
+                    >
+                      Domicilio del autor para notificación (Opcional)
+                    </label>
+                    <input
+                      id="wizard-accused-address"
+                      type="text"
+                      maxLength={255}
+                      value={accusedAddress}
+                      onChange={(event) => setAccusedAddress(event.target.value)}
+                      placeholder="Ej. Calle Junín N.º 120 (dejar vacío si se desconoce)"
+                      className="w-full rounded-xl border border-border bg-bg-surface px-3.5 py-2.5 text-sm text-text-primary placeholder:text-text-muted"
+                    />
                   </div>
                 </div>
 
@@ -1507,13 +1560,36 @@ export default function ComplaintWizardIsland() {
                   )}
                 </div>
 
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="wizard-animal-description"
+                      className="text-xs font-semibold text-text-primary"
+                    >
+                      Descripción del animal o animales afectados (Opcional)
+                    </label>
+                    <span className="tabular-nums text-[11px] text-text-secondary">
+                      {animalDescription.trim().length}/1000
+                    </span>
+                  </div>
+                  <textarea
+                    id="wizard-animal-description"
+                    rows={3}
+                    maxLength={1000}
+                    value={animalDescription}
+                    onChange={(event) => setAnimalDescription(event.target.value)}
+                    placeholder="Ej. Perro mestizo mediano color café, con collar rojo; o 2 gatos..."
+                    className="w-full rounded-xl border border-border bg-bg-surface px-3.5 py-2.5 text-sm leading-relaxed text-text-primary placeholder:text-text-muted"
+                  />
+                </div>
+
                 <div className="rounded-2xl border border-border bg-bg-canvas p-4 sm:p-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <div className="flex items-center gap-2">
                         <Camera aria-hidden="true" className="h-4 w-4 text-primary" />
                         <h3 className="m-0 font-display text-sm font-bold text-text-primary">
-                          Anexo Fotográfico ({MIN_PHOTOS_PER_COMPLAINT} a {MAX_PHOTOS_PER_COMPLAINT} fotografías) *
+                          Anexo Fotográfico (Opcional, hasta {MAX_PHOTOS_PER_COMPLAINT} fotografías)
                         </h3>
                       </div>
                       <p className="mt-1 mb-0 text-xs leading-relaxed text-text-secondary">
@@ -2010,10 +2086,10 @@ export default function ComplaintWizardIsland() {
         <aside
           className={[
             "space-y-4 lg:sticky lg:top-24 lg:col-span-5 lg:block xl:col-span-4",
-            step === 1 ? "block" : "hidden",
+            step === 1 || step === 2 ? "block" : "hidden",
           ].join(" ")}
         >
-          {step === 1 ? (
+          {step === 1 || step === 2 ? (
             <section
               aria-live="polite"
               className="rounded-3xl border border-border bg-bg-surface p-5 shadow-xs sm:p-6"
@@ -2185,7 +2261,7 @@ export default function ComplaintWizardIsland() {
                   <div>
                     <dt className="font-semibold text-text-secondary">Fecha y lugar</dt>
                     <dd className="tabular-nums m-0 mt-0.5 text-text-primary">
-                      {formatLocalDateTimeInputDisplay(incidentDateLocal)} ·{" "}
+                      {formatLocalDateInputDisplay(incidentDateLocal)} ·{" "}
                       {incidentAddress.trim() || "Por completar"}
                     </dd>
                     {latitude !== null && longitude !== null && (

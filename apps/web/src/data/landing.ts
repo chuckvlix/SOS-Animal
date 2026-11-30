@@ -66,9 +66,9 @@ export const COMPLAINT_PROCESS_STEPS: readonly ProcessStep[] = [
   },
   {
     stepNumber: "02",
-    title: "Hechos y 1–3 fotos",
+    title: "Hechos y hasta 3 fotos",
     description:
-      "Registra lugar, fecha, relato y adjunta entre 1 y 3 fotografías que formarán el Anexo Fotográfico.",
+      "Registra lugar, fecha y relato; puedes adjuntar hasta 3 fotografías opcionales para el Anexo Fotográfico.",
     tag: "Paso 2",
     icon: "shield",
     accent: "secondary",

@@ -188,13 +188,23 @@
       <div class="section-title">IV. Relato Circunstanciado del Hecho</div>
       <table class="field-grid">
         <tr>
-          <td class="label">Fecha y hora del hecho:</td>
+          <td class="label">Fecha aproximada del hecho:</td>
           <td>{{ incident_date }}</td>
         </tr>
         <tr>
           <td class="label">Ubicación del hecho:</td>
           <td>{{ incident_address }}</td>
         </tr>
+        <tr>
+          <td class="label">Denunciado(s):</td>
+          <td>{{ accused_name }}</td>
+        </tr>
+        {% if accused_address %}
+        <tr>
+          <td class="label">Domicilio para notificación:</td>
+          <td>{{ accused_address }}</td>
+        </tr>
+        {% endif %}
         {% if latitude is not none and longitude is not none %}
         <tr>
           <td class="label">Coordenadas GPS:</td>
@@ -203,6 +213,9 @@
         {% endif %}
       </table>
       <p class="description-text">{{ description }}</p>
+      {% if animal_description %}
+      <p class="description-text"><strong>Animal(es) afectado(s):</strong> {{ animal_description }}</p>
+      {% endif %}
     </section>
 
     <section class="section">

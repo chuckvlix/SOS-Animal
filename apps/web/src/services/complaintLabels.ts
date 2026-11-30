@@ -65,6 +65,15 @@ export function formatDateOnlyDisplay(isoString: string | null | undefined): str
   if (!isoString) {
     return "Pendiente";
   }
+  if (/^\d{4}-\d{2}-\d{2}/.test(isoString)) {
+    const [year, month, day] = isoString.slice(0, 10).split("-").map(Number);
+    const date = new Date(year, month - 1, day);
+    if (!Number.isNaN(date.getTime())) {
+      return new Intl.DateTimeFormat("es-BO", {
+        dateStyle: "medium",
+      }).format(date);
+    }
+  }
   const date = new Date(isoString);
   if (Number.isNaN(date.getTime())) {
     return isoString;
@@ -98,6 +107,42 @@ export function formatLocalDateTimeInputDisplay(localInput: string | null | unde
     return "Fecha pendiente";
   }
   return formatDateTimeDisplay(parsed.toISOString());
+}
+
+export function toLocalDateInputValue(isoString: string): string {
+  if (/^\d{4}-\d{2}-\d{2}/.test(isoString)) {
+    return isoString.slice(0, 10);
+  }
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function getCurrentLocalDateInputValue(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function formatLocalDateInputDisplay(localInput: string | null | undefined): string {
+  if (!localInput || !localInput.trim()) {
+    return "Pendiente";
+  }
+  const [year, month, day] = localInput.split("-").map(Number);
+  const date = new Date(year, month - 1, day);
+  if (Number.isNaN(date.getTime())) {
+    return "Fecha pendiente";
+  }
+  return new Intl.DateTimeFormat("es-BO", {
+    dateStyle: "medium",
+  }).format(date);
 }
 
 export function openPresignedPdfDownload(downloadUrl: string): void {
