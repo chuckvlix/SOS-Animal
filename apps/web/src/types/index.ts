@@ -6,6 +6,21 @@ export type ComplaintStatus = "BORRADOR" | "ENVIADA";
 
 export type EvidenceType = "FOTO";
 
+export type TargetAuthority = "FISCALIA" | "FELCDA";
+
+export type CiExtension = "CH" | "PO" | "LP" | "SC" | "CB" | "OR" | "TJ" | "BE" | "PD";
+
+export interface AccusedParty {
+  first_name: string;
+  last_name?: string | null;
+  address?: string | null;
+}
+
+export interface ComplaintWitness {
+  first_name: string;
+  last_name: string;
+}
+
 export interface HealthResponse {
   status: string;
   service: string;
@@ -85,6 +100,9 @@ export interface ComplaintRead {
   longitude: number | null;
   accused_name: string;
   accused_address: string | null;
+  accused_parties: AccusedParty[];
+  witnesses: ComplaintWitness[];
+  target_authority: TargetAuthority | null;
   animal_description: string | null;
   description: string;
   status: ComplaintStatus;
@@ -104,6 +122,9 @@ export interface ComplaintCreateRequest {
   longitude?: number | null;
   accused_name?: string | null;
   accused_address?: string | null;
+  accused_parties?: AccusedParty[];
+  witnesses?: ComplaintWitness[];
+  target_authority?: TargetAuthority | null;
   animal_description?: string | null;
   description: string;
 }
@@ -116,6 +137,9 @@ export interface ComplaintUpdateRequest {
   longitude?: number | null;
   accused_name?: string | null;
   accused_address?: string | null;
+  accused_parties?: AccusedParty[];
+  witnesses?: ComplaintWitness[];
+  target_authority?: TargetAuthority | null;
   animal_description?: string | null;
   description?: string;
 }

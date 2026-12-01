@@ -741,7 +741,7 @@ export default function CentersMapIsland() {
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-full bg-rose-600" />
-                Fiscalía / FELCEDA
+                Fiscalía / FELCDA
               </span>
               {userCoords && (
                 <span className="inline-flex items-center gap-1.5">

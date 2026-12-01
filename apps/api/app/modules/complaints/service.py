@@ -37,14 +37,18 @@ from app.modules.complaints.models import (
     EvidenceType,
     OffenseCategory,
     OffenseMainType,
+    TargetAuthority,
 )
 from app.modules.complaints.schemas import (
+    DEFAULT_ACCUSED_NAME,
     TRACKING_CODE_PATTERN,
+    AccusedParty,
     ComplaintCategoryStat,
     ComplaintCreateRequest,
     ComplaintEvidenceCreateRequest,
     ComplaintStatsRead,
     ComplaintUpdateRequest,
+    ComplaintWitness,
 )
 
 logger = logging.getLogger(__name__)
@@ -97,6 +101,21 @@ _EVIDENCE_ALLOWED_MIMES: dict[EvidenceType, frozenset[str]] = {
 }
 
 _INSTITUTIONAL_ROLES: frozenset[UserRole] = frozenset({UserRole.ADMIN})
+
+_TARGET_AUTHORITY_RECIPIENTS: dict[TargetAuthority, str] = {
+    TargetAuthority.FISCALIA: (
+        "Señor/a Fiscal Departamental de Chuquisaca — Ministerio Público (Fiscalía de Materia), "
+        "Sucre, Bolivia."
+    ),
+    TargetAuthority.FELCDA: (
+        "Señor/a Director/a Departamental de la Fuerza Especial de Lucha Contra Delitos "
+        "Ambientales (FELCDA) — Policía Boliviana, Sucre, Bolivia."
+    ),
+}
+_PENDING_AUTHORITY_RECIPIENT = (
+    "Autoridad destinataria pendiente de selección (Fiscalía Departamental de Chuquisaca "
+    "o FELCDA — Policía Boliviana)."
+)
 
 _ALLOWED_DATA_IMAGE_PREFIXES: tuple[str, ...] = (
     "data:image/jpeg;base64,",
@@ -229,6 +248,81 @@ def _get_category_or_404(session: Session, category_id: int) -> OffenseCategory:
     return category
 
 
+def _format_party_full_name(first_name: str, last_name: str | None) -> str:
+    clean_first = first_name.strip()
+    clean_last = (last_name or "").strip()
+    return f"{clean_first} {clean_last}".strip() if clean_last else clean_first
+
+
+def _derive_legacy_accused_fields(
+    accused_parties: list[dict[str, str | None]],
+) -> tuple[str, str | None]:
+    if not accused_parties:
+        return DEFAULT_ACCUSED_NAME, None
+    names = [
+        _format_party_full_name(
+            str(item.get("first_name") or ""),
+            item.get("last_name"),
+        )
+        for item in accused_parties
+    ]
+    joined_names = "; ".join(name for name in names if name) or DEFAULT_ACCUSED_NAME
+    if len(joined_names) > 200:
+        joined_names = joined_names[:197].rstrip() + "..."
+    first_address = next(
+        (
+            str(item["address"]).strip()
+            for item in accused_parties
+            if item.get("address") and str(item["address"]).strip()
+        ),
+        None,
+    )
+    return joined_names, first_address
+
+
+def _serialize_accused_parties(items: list[AccusedParty]) -> list[dict[str, str | None]]:
+    return [item.model_dump() for item in items]
+
+
+def _serialize_witnesses(items: list[ComplaintWitness]) -> list[dict[str, str]]:
+    return [item.model_dump() for item in items]
+
+
+def _resolve_accused_parties_for_render(complaint: Complaint) -> list[dict[str, str | None]]:
+    raw_parties = getattr(complaint, "accused_parties", None) or []
+    resolved: list[dict[str, str | None]] = []
+    for item in raw_parties:
+        first_name = str(item.get("first_name") or "").strip()
+        last_name_raw = item.get("last_name")
+        last_name = str(last_name_raw).strip() if last_name_raw else None
+        address_raw = item.get("address")
+        address = str(address_raw).strip() if address_raw else None
+        full_name = _format_party_full_name(first_name, last_name)
+        if full_name:
+            resolved.append({"full_name": full_name, "address": address})
+    if not resolved and complaint.accused_name and complaint.accused_name != DEFAULT_ACCUSED_NAME:
+        resolved.append(
+            {
+                "full_name": complaint.accused_name,
+                "address": complaint.accused_address,
+            }
+        )
+    return resolved
+
+
+def _resolve_witnesses_for_render(complaint: Complaint) -> list[dict[str, str]]:
+    raw_witnesses = getattr(complaint, "witnesses", None) or []
+    resolved: list[dict[str, str]] = []
+    for item in raw_witnesses:
+        full_name = _format_party_full_name(
+            str(item.get("first_name") or ""),
+            item.get("last_name"),
+        )
+        if full_name:
+            resolved.append({"full_name": full_name})
+    return resolved
+
+
 def create_draft_complaint(
     *,
     session: Session,
@@ -237,6 +331,14 @@ def create_draft_complaint(
 ) -> Complaint:
     """Create a mutable BORRADOR complaint for the authenticated citizen."""
     _get_category_or_404(session, payload.offense_category_id)
+    serialized_accused = _serialize_accused_parties(payload.accused_parties)
+    serialized_witnesses = _serialize_witnesses(payload.witnesses)
+    if serialized_accused:
+        accused_name, accused_address = _derive_legacy_accused_fields(serialized_accused)
+    else:
+        accused_name = payload.accused_name
+        accused_address = payload.accused_address
+
     complaint = Complaint(
         user_id=current_user.id,
         offense_category_id=payload.offense_category_id,
@@ -244,8 +346,11 @@ def create_draft_complaint(
         incident_address=payload.incident_address,
         latitude=payload.latitude,
         longitude=payload.longitude,
-        accused_name=payload.accused_name,
-        accused_address=payload.accused_address,
+        accused_name=accused_name,
+        accused_address=accused_address,
+        accused_parties=serialized_accused,
+        witnesses=serialized_witnesses,
+        target_authority=payload.target_authority,
         animal_description=payload.animal_description,
         description=payload.description,
         status=ComplaintStatus.BORRADOR,
@@ -308,10 +413,27 @@ def update_draft_complaint(
     ):
         _get_category_or_404(session, payload.offense_category_id)
 
-    updates = {
-        field_name: getattr(payload, field_name)
-        for field_name in payload.model_fields_set
-    }
+    updates: dict[str, object] = {}
+    for field_name in payload.model_fields_set:
+        if field_name == "accused_parties" and payload.accused_parties is not None:
+            updates["accused_parties"] = _serialize_accused_parties(payload.accused_parties)
+        elif field_name == "witnesses" and payload.witnesses is not None:
+            updates["witnesses"] = _serialize_witnesses(payload.witnesses)
+        else:
+            updates[field_name] = getattr(payload, field_name)
+
+    if "accused_parties" in updates:
+        parties_list = updates["accused_parties"]
+        assert isinstance(parties_list, list)
+        if parties_list:
+            derived_name, derived_addr = _derive_legacy_accused_fields(parties_list)
+            updates["accused_name"] = derived_name
+            updates["accused_address"] = derived_addr
+        else:
+            if "accused_name" not in payload.model_fields_set:
+                updates["accused_name"] = DEFAULT_ACCUSED_NAME
+            if "accused_address" not in payload.model_fields_set:
+                updates["accused_address"] = None
     update_result = session.execute(
         sa.update(Complaint)
         .where(
@@ -599,27 +721,48 @@ def _build_minimal_pdf_bytes(
     category: OffenseCategory,
 ) -> bytes:
     """Generate a valid PDF fallback including legal basis, facts, and photo annex metadata."""
+    recipient = (
+        _TARGET_AUTHORITY_RECIPIENTS.get(complaint.target_authority)
+        if complaint.target_authority is not None
+        else None
+    ) or _PENDING_AUTHORITY_RECIPIENT
+    accused_parties = _resolve_accused_parties_for_render(complaint)
+    witnesses = _resolve_witnesses_for_render(complaint)
+
     raw_lines = [
         "SOS ANIMAL - SUCRE, BOLIVIA",
         "DOCUMENTO DE DENUNCIA",
         f"Codigo de referencia: {tracking_code}",
         f"Fecha de emision: {_format_utc(complaint.submitted_at, 'Pendiente de envio definitivo')}",
+        f"Autoridad destinataria: {recipient}",
         f"Denunciante: {owner.full_name} (CI: {owner.ci_number or 'N/A'})",
-        f"Telefono: {owner.phone or 'N/A'} | Domicilio: {owner.address or 'N/A'}",
+        f"Domicilio: {owner.address or 'N/A'}",
         f"Tipificacion: {category.main_type.value} - {category.subtype_name}",
         f"Fundamento legal: {category.legal_basis}",
         f"Lugar del hecho: {complaint.incident_address}",
         f"Fecha aproximada del hecho: {_format_utc_date(complaint.incident_date, '')}",
-        f"Denunciado(s): {complaint.accused_name}",
     ]
-    if complaint.accused_address:
-        raw_lines.append(f"Domicilio para notificacion: {complaint.accused_address}")
+    if accused_parties:
+        raw_lines.append("Denunciado(s):")
+        for idx, person in enumerate(accused_parties, start=1):
+            addr_part = f" - Domicilio: {person['address']}" if person.get("address") else ""
+            raw_lines.append(f"  {idx}. {person['full_name']}{addr_part}")
+    else:
+        raw_lines.append(f"Denunciado(s): {complaint.accused_name}")
+        if complaint.accused_address:
+            raw_lines.append(f"Domicilio para notificacion: {complaint.accused_address}")
     if complaint.latitude is not None and complaint.longitude is not None:
         raw_lines.append(f"Coordenadas GPS: {complaint.latitude}, {complaint.longitude}")
     raw_lines.append("Relato de los hechos:")
     raw_lines.append(complaint.description)
     if complaint.animal_description:
         raw_lines.append(f"Animal(es) afectado(s): {complaint.animal_description}")
+    if witnesses:
+        raw_lines.append("Testigos:")
+        for idx, witness in enumerate(witnesses, start=1):
+            raw_lines.append(f"  {idx}. {witness['full_name']}")
+    else:
+        raw_lines.append("Testigos: No se registraron testigos.")
     raw_lines.append(f"Fotografias adjuntas ({len(complaint.evidences)}):")
     if complaint.evidences:
         raw_lines.append("ANEXO FOTOGRAFICO")
@@ -732,13 +875,22 @@ def render_complaint_html(
         session, complaint.offense_category_id
     )
     photo_annex = _build_photo_annex_items(complaint=complaint, s3_client=s3_client)
+    target_authority_recipient = (
+        _TARGET_AUTHORITY_RECIPIENTS.get(complaint.target_authority)
+        if complaint.target_authority is not None
+        else None
+    ) or _PENDING_AUTHORITY_RECIPIENT
+    accused_parties = _resolve_accused_parties_for_render(complaint)
+    witnesses = _resolve_witnesses_for_render(complaint)
+
     template = _JINJA_ENV.get_template("complaint_pdf.html")
     return template.render(
         tracking_code=complaint.tracking_code or "BORRADOR (SIN CÓDIGO ASIGNADO)",
         submitted_at=_format_utc(complaint.submitted_at, "Pendiente de envío definitivo"),
+        target_authority=complaint.target_authority.value if complaint.target_authority else None,
+        target_authority_recipient=target_authority_recipient,
         full_name=owner.full_name,
         ci_number=owner.ci_number or "No registrado",
-        phone=owner.phone or "No registrado",
         address=owner.address or "No registrado",
         main_type=category.main_type.value,
         subtype_name=category.subtype_name,
@@ -749,6 +901,8 @@ def render_complaint_html(
         longitude=complaint.longitude,
         accused_name=complaint.accused_name,
         accused_address=complaint.accused_address,
+        accused_parties=accused_parties,
+        witnesses=witnesses,
         animal_description=complaint.animal_description,
         description=complaint.description,
         evidences=[
@@ -884,7 +1038,6 @@ def submit_complaint(
         for field_name, value in (
             ("full_name", current_user.full_name),
             ("ci_number", current_user.ci_number),
-            ("phone", current_user.phone),
             ("address", current_user.address),
         )
         if not value or not value.strip()
@@ -896,6 +1049,12 @@ def submit_complaint(
                 "Complete your user profile before submitting the complaint: "
                 f"{', '.join(missing_fields)}."
             ),
+        )
+
+    if complaint.target_authority is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Select a target authority (FISCALIA or FELCDA) before submitting the complaint.",
         )
 
     photo_count = len(complaint.evidences)

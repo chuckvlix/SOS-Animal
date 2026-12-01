@@ -1,4 +1,10 @@
-import type { ComplaintStatus, OffenseMainType, UserRole } from "../types";
+import type {
+  CiExtension,
+  ComplaintStatus,
+  OffenseMainType,
+  TargetAuthority,
+  UserRole,
+} from "../types";
 
 export interface BadgeMeta {
   readonly label: string;
@@ -46,6 +52,82 @@ export const USER_ROLE_META: Record<UserRole, BadgeMeta> = {
     badgeClass: "border-primary/25 bg-primary-soft text-primary",
   },
 };
+
+export const CI_EXTENSIONS: readonly CiExtension[] = [
+  "CH",
+  "PO",
+  "LP",
+  "SC",
+  "CB",
+  "OR",
+  "TJ",
+  "BE",
+  "PD",
+] as const;
+
+export const DEFAULT_CI_EXTENSION: CiExtension = "CH";
+
+export const TARGET_AUTHORITY_META: Record<
+  TargetAuthority,
+  {
+    readonly label: string;
+    readonly shortLabel: string;
+    readonly subtitle: string;
+    readonly badge: string;
+  }
+> = {
+  FISCALIA: {
+    label: "Fiscalía Departamental de Chuquisaca",
+    shortLabel: "Fiscalía",
+    subtitle: "Ministerio Público · Denuncias penales por Maltrato (Art. 350 bis) y Biocidio (Art. 350 ter).",
+    badge: "Ministerio Público",
+  },
+  FELCDA: {
+    label: "FELCDA (Policía Boliviana)",
+    shortLabel: "FELCDA",
+    subtitle: "Fuerza Especial de Lucha Contra Delitos Ambientales · Recepción policial y atención 24h en flagrancia.",
+    badge: "Policía Boliviana",
+  },
+};
+
+export function splitFullName(fullName: string): {
+  firstNames: string;
+  lastNames: string;
+} {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) {
+    return { firstNames: "", lastNames: "" };
+  }
+  if (parts.length === 1) {
+    return { firstNames: parts[0], lastNames: "" };
+  }
+  if (parts.length === 2) {
+    return { firstNames: parts[0], lastNames: parts[1] };
+  }
+  if (parts.length === 3) {
+    return { firstNames: parts[0], lastNames: `${parts[1]} ${parts[2]}` };
+  }
+  return {
+    firstNames: parts.slice(0, 2).join(" "),
+    lastNames: parts.slice(2).join(" "),
+  };
+}
+
+export function splitCiNumber(ciNumber: string | null | undefined): {
+  number: string;
+  extension: CiExtension;
+} {
+  const cleaned = (ciNumber ?? "").trim();
+  if (!cleaned) {
+    return { number: "", extension: DEFAULT_CI_EXTENSION };
+  }
+  const match = cleaned.match(/^(.*?)\s+(CH|PO|LP|SC|CB|OR|TJ|BE|PD)$/i);
+  if (match && match[1]) {
+    const ext = match[2].toUpperCase() as CiExtension;
+    return { number: match[1].trim(), extension: ext };
+  }
+  return { number: cleaned, extension: DEFAULT_CI_EXTENSION };
+}
 
 export function formatDateTimeDisplay(isoString: string | null | undefined): string {
   if (!isoString) {

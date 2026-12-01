@@ -144,11 +144,8 @@
     </header>
 
     <section class="section">
-      <div class="section-title">I. Autoridades Destinatarias</div>
-      <p>
-        Señores: Ministerio Público (Fiscalía de Materia), Policía Boliviana — POFOMA,
-        Centro Municipal de Zoonosis de Sucre (CEMZOO) y Gobierno Autónomo Municipal de Sucre.
-      </p>
+      <div class="section-title">I. Autoridad Destinataria</div>
+      <p>{{ target_authority_recipient }}</p>
     </section>
 
     <section class="section">
@@ -161,10 +158,6 @@
         <tr>
           <td class="label">Cédula de Identidad:</td>
           <td>{{ ci_number }}</td>
-        </tr>
-        <tr>
-          <td class="label">Teléfono de contacto:</td>
-          <td>{{ phone }}</td>
         </tr>
         <tr>
           <td class="label">Domicilio real:</td>
@@ -197,9 +190,21 @@
         </tr>
         <tr>
           <td class="label">Denunciado(s):</td>
-          <td>{{ accused_name }}</td>
+          <td>
+            {% if accused_parties %}
+            <ol style="margin: 0; padding-left: 18px;">
+              {% for person in accused_parties %}
+              <li>
+                {{ person.full_name }}{% if person.address %} — Domicilio: {{ person.address }}{% endif %}
+              </li>
+              {% endfor %}
+            </ol>
+            {% else %}
+            {{ accused_name }}
+            {% endif %}
+          </td>
         </tr>
-        {% if accused_address %}
+        {% if not accused_parties and accused_address %}
         <tr>
           <td class="label">Domicilio para notificación:</td>
           <td>{{ accused_address }}</td>
@@ -219,7 +224,20 @@
     </section>
 
     <section class="section">
-      <div class="section-title">V. Anexo Fotográfico Adjunto</div>
+      <div class="section-title">V. Testigos</div>
+      {% if witnesses %}
+      <ol style="margin: 0; padding-left: 20px;">
+        {% for witness in witnesses %}
+        <li>{{ witness.full_name }}</li>
+        {% endfor %}
+      </ol>
+      {% else %}
+      <p>No se registraron testigos.</p>
+      {% endif %}
+    </section>
+
+    <section class="section">
+      <div class="section-title">VI. Anexo Fotográfico Adjunto</div>
       {% if evidences %}
       <p>
         Se adjuntan <strong>{{ evidences|length }}</strong> fotografía(s) como respaldo visual en
@@ -242,7 +260,7 @@
 
     {% if photo_annex %}
     <section class="photo-annex">
-      <div class="section-title">VI. Anexo Fotográfico</div>
+      <div class="section-title">VII. Anexo Fotográfico</div>
       <p class="annex-subtitle">
         Evidencias fotográficas integradas al Documento de Denuncia ({{ tracking_code }}).
       </p>

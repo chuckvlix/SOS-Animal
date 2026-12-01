@@ -99,7 +99,7 @@ export const FOOTER_LINK_GROUPS: readonly FooterLinkGroup[] = [
 
 export const REFERENCE_INSTITUTIONS: readonly string[] = [
   "Centro Municipal de Zoonosis (CEMZOO)",
-  "Policía Boliviana — POFOMA",
+  "Policía Boliviana — FELCDA",
   "Ministerio Público (Fiscalía)",
 ];
 

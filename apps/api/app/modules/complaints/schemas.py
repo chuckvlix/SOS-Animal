@@ -11,7 +11,12 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, m
 
 from app.core.database import utc_now
 from app.modules.auth.schemas import has_disallowed_control_chars
-from app.modules.complaints.models import ComplaintStatus, EvidenceType, OffenseMainType
+from app.modules.complaints.models import (
+    ComplaintStatus,
+    EvidenceType,
+    OffenseMainType,
+    TargetAuthority,
+)
 
 EVIDENCE_OBJECT_KEY_PATTERN = re.compile(
     r"^evidences/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
@@ -123,6 +128,67 @@ class OffenseCategoryRead(BaseModel):
     legal_basis: str
 
 
+class AccusedParty(BaseModel):
+    """Structured accused party entry for a complaint."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    first_name: str = Field(min_length=1, max_length=100)
+    last_name: str | None = Field(default=None, max_length=100)
+    address: str | None = Field(default=None, max_length=255)
+
+    @field_validator("first_name", mode="before")
+    @classmethod
+    def strip_first_name(cls, value: object) -> object:
+        """Trim surrounding spaces before enforcing length bounds."""
+        return _strip_if_str(value)
+
+    @field_validator("first_name")
+    @classmethod
+    def validate_first_name(cls, value: str) -> str:
+        """Sanitize accused first name."""
+        return _clean_single_line_text(value, "accused.first_name", 1, 100)
+
+    @field_validator("last_name", mode="before")
+    @classmethod
+    def validate_last_name(cls, value: object) -> str | None:
+        """Sanitize optional accused last name."""
+        return _normalize_optional_single_line(value, "accused.last_name", 100)
+
+    @field_validator("address", mode="before")
+    @classmethod
+    def validate_address(cls, value: object) -> str | None:
+        """Sanitize optional accused notification address."""
+        return _normalize_optional_single_line(value, "accused.address", 255)
+
+
+class ComplaintWitness(BaseModel):
+    """Optional witness entry attached to a complaint."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    first_name: str = Field(min_length=1, max_length=100)
+    last_name: str = Field(min_length=1, max_length=100)
+
+    @field_validator("first_name", "last_name", mode="before")
+    @classmethod
+    def strip_names(cls, value: object) -> object:
+        """Trim surrounding spaces before enforcing length bounds."""
+        return _strip_if_str(value)
+
+    @field_validator("first_name")
+    @classmethod
+    def validate_first_name(cls, value: str) -> str:
+        """Sanitize witness first name."""
+        return _clean_single_line_text(value, "witness.first_name", 1, 100)
+
+    @field_validator("last_name")
+    @classmethod
+    def validate_last_name(cls, value: str) -> str:
+        """Sanitize witness last name."""
+        return _clean_single_line_text(value, "witness.last_name", 1, 100)
+
+
 class ComplaintCreateRequest(BaseModel):
     """Payload to create a mutable citizen complaint draft (BORRADOR)."""
 
@@ -135,6 +201,9 @@ class ComplaintCreateRequest(BaseModel):
     longitude: float | None = Field(default=None, ge=-180.0, le=180.0, allow_inf_nan=False)
     accused_name: str = Field(default=DEFAULT_ACCUSED_NAME, max_length=200)
     accused_address: str | None = Field(default=None, max_length=255)
+    accused_parties: list[AccusedParty] = Field(default_factory=list, max_length=20)
+    witnesses: list[ComplaintWitness] = Field(default_factory=list, max_length=20)
+    target_authority: TargetAuthority | None = None
     animal_description: str | None = Field(default=None, max_length=1000)
     description: str = Field(min_length=10, max_length=5000)
 
@@ -206,6 +275,9 @@ class ComplaintUpdateRequest(BaseModel):
     longitude: float | None = Field(default=None, ge=-180.0, le=180.0, allow_inf_nan=False)
     accused_name: str | None = Field(default=None, max_length=200)
     accused_address: str | None = Field(default=None, max_length=255)
+    accused_parties: list[AccusedParty] | None = Field(default=None, max_length=20)
+    witnesses: list[ComplaintWitness] | None = Field(default=None, max_length=20)
+    target_authority: TargetAuthority | None = None
     animal_description: str | None = Field(default=None, max_length=1000)
     description: str | None = Field(default=None, min_length=10, max_length=5000)
 
@@ -269,7 +341,14 @@ class ComplaintUpdateRequest(BaseModel):
         if not self.model_fields_set:
             raise ValueError("At least one complaint field must be provided.")
 
-        non_nullable = {"offense_category_id", "incident_date", "incident_address", "description"}
+        non_nullable = {
+            "offense_category_id",
+            "incident_date",
+            "incident_address",
+            "description",
+            "accused_parties",
+            "witnesses",
+        }
         for field_name in self.model_fields_set & non_nullable:
             if getattr(self, field_name) is None:
                 raise ValueError(f"{field_name} cannot be set to null.")
@@ -348,6 +427,9 @@ class ComplaintRead(BaseModel):
     longitude: float | None
     accused_name: str
     accused_address: str | None
+    accused_parties: list[AccusedParty] = Field(default_factory=list)
+    witnesses: list[ComplaintWitness] = Field(default_factory=list)
+    target_authority: TargetAuthority | None = None
     animal_description: str | None
     description: str
     status: ComplaintStatus
@@ -358,9 +440,15 @@ class ComplaintRead(BaseModel):
     offense_category: OffenseCategoryRead | None = None
     evidences: list[ComplaintEvidenceRead] = Field(default_factory=list)
 
+    @field_validator("accused_parties", "witnesses", mode="before")
+    @classmethod
+    def coerce_none_lists(cls, value: object) -> object:
+        """Default nullable JSON columns to empty lists during serialization."""
+        return [] if value is None else value
+
 
 class ComplaintPreviewResponse(BaseModel):
-    """Step 6 preview payload for the Documento de Denuncia."""
+    """Step 4/5 preview payload for the Documento de Denuncia."""
 
     complaint_id: uuid.UUID
     title: Literal["DOCUMENTO DE DENUNCIA"] = "DOCUMENTO DE DENUNCIA"

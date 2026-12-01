@@ -52,7 +52,7 @@ export const OFFENSE_SHEETS: readonly OffenseSheet[] = [
     crimeAnalysis:
       "Art. 350 bis del Código Penal: Cuando la explotación animal se realiza con ensañamiento o por motivos fútiles y ocasiona sufrimiento grave acompañado de un daño que provoca la pérdida total o parcial de un sentido, de parte de la fisonomía o de un órgano, podría configurarse el delito de tratos crueles. Asimismo, el uso de animales para cualquier práctica sexual está expresamente contemplado en este artículo.",
     hypotheticalExample:
-      "En operativos realizados por POFOMA y organizaciones protectoras en departamentos como Santa Cruz y Cochabamba, se intervinieron inmuebles donde se organizaban peleas clandestinas de perros con apuestas. Se hallaron canes con cicatrices antiguas, heridas abiertas, fracturas sin tratar, cintas de correr modificadas y fármacos utilizados para forzar su resistencia en el combate.",
+      "En operativos realizados por FELCDA y organizaciones protectoras en departamentos como Santa Cruz y Cochabamba, se intervinieron inmuebles donde se organizaban peleas clandestinas de perros con apuestas. Se hallaron canes con cicatrices antiguas, heridas abiertas, fracturas sin tratar, cintas de correr modificadas y fármacos utilizados para forzar su resistencia en el combate.",
   },
   {
     key: "maltrato-por-confinamiento",

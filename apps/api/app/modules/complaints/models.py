@@ -28,6 +28,13 @@ class EvidenceType(StrEnum):
     FOTO = "FOTO"
 
 
+class TargetAuthority(StrEnum):
+    """Receiving institution chosen by the citizen for filing the complaint."""
+
+    FISCALIA = "FISCALIA"
+    FELCDA = "FELCDA"
+
+
 class OffenseCategory(SQLModel, table=True):
     """Catalog of animal cruelty and biocidio modalities with legal basis."""
 
@@ -59,6 +66,19 @@ class Complaint(SQLModel, table=True):
     longitude: float | None = Field(default=None)
     accused_name: str = Field(default="Autor o autores", max_length=200)
     accused_address: str | None = Field(default=None, max_length=255)
+    accused_parties: list[dict[str, str | None]] = Field(
+        default_factory=list,
+        sa_type=sa.JSON(),
+    )
+    witnesses: list[dict[str, str]] = Field(
+        default_factory=list,
+        sa_type=sa.JSON(),
+    )
+    target_authority: TargetAuthority | None = Field(
+        default=None,
+        sa_type=str_enum_type(TargetAuthority),
+        index=True,
+    )
     animal_description: str | None = Field(default=None, sa_type=sa.Text)
     description: str = Field(sa_type=sa.Text)
     status: ComplaintStatus = Field(
