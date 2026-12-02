@@ -1,5 +1,5 @@
 from collections.abc import Generator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
@@ -308,7 +308,7 @@ def test_complaint_cascade_delete_removes_evidences() -> None:
         complaint = Complaint(
             user_id=user.id,
             offense_category_id=category.id,
-            incident_date=datetime.now(UTC),
+            incident_date=date.today(),
             incident_address="Sucre",
             description="Prueba de cascada",
         )
@@ -337,7 +337,7 @@ def test_complaint_pdf_template_uses_correct_legal_terminology() -> None:
     """Ensure PDF template uses 'Documento de Denuncia', escapes HTML, and omits 'Memorial'."""
     templates_dir = Path(__file__).resolve().parents[1] / "app" / "templates"
     content = (templates_dir / "complaint_pdf.html").read_text(encoding="utf-8")
-    assert "DOCUMENTO DE DENUNCIA" in content
+    assert "documento de denuncia" in content.lower()
     assert "memorial" not in content.lower()
 
     env = Environment(
@@ -345,22 +345,38 @@ def test_complaint_pdf_template_uses_correct_legal_terminology() -> None:
         autoescape=select_autoescape(["html", "xml"]),
     )
     rendered = env.get_template("complaint_pdf.html").render(
-        tracking_code="SOS-000001-2026",
-        submitted_at="2026-11-13 17:00 UTC",
+        authority_header="SEÑOR FISCAL DE MATERIA DE TURNO DE LA CAPITAL",
+        offense_crime_label="TRATOS CRUELES",
+        penal_article_label="Art. 350 bis",
+        otrosies_heading="Otrosí. -",
         full_name="María Pérez",
-        ci_number="1234567-CH",
-        phone="71234567",
+        ci_display="1234567 - CH",
         address="Calle Bolívar N.º 123",
         main_type="MALTRATO",
         subtype_name="Maltrato físico",
         legal_basis="Art. 350 bis C.P.",
-        incident_date="2026-11-13 14:30",
+        legal_basis_paragraphs=["Art. 350 bis C.P."],
+        incident_date_long="13 de noviembre de 2026",
         incident_address="Plaza 25 de Mayo",
         latitude=-19.0478,
         longitude=-65.2596,
+        accused_parties=[],
+        accused_petitorio_text="autor o autores por identificar",
+        animal_description="Perro mestizo mediano color café, herido en la pata.",
+        otrosies=[
+            {
+                "number": 1,
+                "kind": "AFFIDAVIT",
+                "title": "DECLARACIÓN JURADA DE VERACIDAD",
+            }
+        ],
+        document_date_long="13 de noviembre de 2026",
         description='<img src="file:///etc/passwd">',
         evidences=[],
+        photo_annex=[],
     )
-    assert "-19.0478, -65.2596" in rendered
+    assert "-19.0478" in rendered
+    assert "-65.2596" in rendered
+    assert "DENUNCIANTE" in rendered
     assert '<img src="file:///etc/passwd">' not in rendered
     assert "&lt;img src=&#34;file:///etc/passwd&#34;&gt;" in rendered

@@ -16,7 +16,7 @@ Este archivo define las reglas obligatorias de arquitectura, seguridad, tipado y
 2. **Aclaración Socrática ante Ambigüedades:**
    * Si una instrucción del desarrollador presenta ambigüedades de negocio, validación jurídica o flujo de interfaz, formula **1 o 2 preguntas concretas** antes de generar bloques extensos de código.
 3. **Pruebas Automatizadas (TDD / Verificación):**
-   * Toda lógica crítica de negocio en `apps/api` (generación y bloqueo de inmutabilidad de denuncias, límite de 1 a 3 fotografías, validación de roles RBAC y generación de URLs pre-firmadas) debe incluir pruebas unitarias o de integración en `apps/api/tests/` ejecutables con `pytest`.
+   * Toda lógica crítica de negocio en `apps/api` (generación y bloqueo de inmutabilidad de denuncias, límite opcional de hasta 3 fotografías, validación de roles RBAC y generación de URLs pre-firmadas) debe incluir pruebas unitarias o de integración en `apps/api/tests/` ejecutables con `pytest`.
 
 ---
 
@@ -65,11 +65,11 @@ Cada carpeta de módulo debe contener exactamente:
   * La plataforma es administrada únicamente por la Universidad.
   * Roles válidos: `ciudadano`, `admin` (superadministrador). No existen roles para instituciones externas.
   * Todo endpoint administrativo (listado/estadísticas institucionales de `complaints` y gestión de usuarios en `auth`) debe protegerse mediante `Depends(require_role(["admin"]))`.
-* **Terminología Jurídica:** El documento generado en PDF debe titularse y tratarse siempre como **"Documento de Denuncia"** (nunca como *"Memorial"*, dado que los memoriales requieren firma de abogado).
+* **Terminología Jurídica:** El documento generado en PDF debe titularse y tratarse internamente como **"Documento de Denuncia"** (nunca como *"Memorial"*, dado que los memoriales requieren firma de abogado), empleando el formato formal de denuncia ciudadana sin requerir patrocinio de abogado.
 * **Ciclo e Inmutabilidad de Denuncias (Sin Seguimiento de Estados):**
   * Estados válidos de una denuncia: `BORRADOR` y `ENVIADA` (emitida con PDF definitivo). No existe flujo de seguimiento ni transición de estados posteriores en plataforma.
-  * Mientras `complaint.status == "BORRADOR"` y `complaint.is_immutable is False`, el ciudadano propietario puede actualizar datos y adjuntar o quitar entre **1 y 3 fotografías**.
-  * Al confirmar la emisión (`POST /complaints/{id}/submit`), el servicio debe verificar que el perfil del usuario tenga completos `full_name`, `ci_number`, `phone` y `address`, asignar el código correlativo único (`SOS-XXXXXX-2026`), renderizar el PDF definitivo en MinIO (incrustando las fotografías en la última página como **Anexo Fotográfico**) y establecer `status = "ENVIADA"` e `is_immutable = True`.
+  * Mientras `complaint.status == "BORRADOR"` y `complaint.is_immutable is False`, el ciudadano propietario puede actualizar datos (siendo obligatoria la descripción del animal afectado con al menos 15 caracteres) y adjuntar o quitar entre **0 y 3 fotografías** y testigos opcionales.
+  * Al confirmar la emisión (`POST /complaints/{id}/submit`), el servicio debe verificar que el perfil del usuario tenga completos `full_name`, `ci_number` y `address`, que la denuncia tenga definida la autoridad destinataria (`FISCALIA` o `FELCDA`) y descripción del animal, asignar el código correlativo único (`SOS-XXXXXX-2026`), renderizar el PDF definitivo en MinIO (incrustando las fotografías en la última página como **Anexo Fotográfico** cuando existan) y establecer `status = "ENVIADA"` e `is_immutable = True`.
   * Cualquier intento posterior de modificar o eliminar una denuncia con `is_immutable == True` debe rechazar la petición con `HTTP 409 Conflict`.
 * **Subida Segura de Fotografías (Presigned URLs):**
   * Nunca recibir binarios (`UploadFile`) pesados directamente en FastAPI.
@@ -82,7 +82,7 @@ Cada carpeta de módulo debe contener exactamente:
 
 ### 4.1. Filosofía Astro + React Islands
 * **Páginas Públicas en Astro (`src/pages/`):**
-  * `/`: Portada informativa con acceso directo SOS, ruta digital de 4 pasos, servicios ciudadanos, marco jurídico y espacio proyectado para destacar campañas institucionales de la UPDS (y opcionalmente el bloque "Sobre nosotros" si el responsable decide integrarlo al final de la landing).
+  * `/`: Portada informativa con acceso directo SOS, ruta digital de 5 pasos, servicios ciudadanos, marco jurídico y espacio proyectado para destacar campañas institucionales de la UPDS (y opcionalmente el bloque "Sobre nosotros" si el responsable decide integrarlo al final de la landing).
   * `/centros-de-atencion`: Página **Centros de Atención** alimentada desde datos tipados verificados (`src/data/centers.ts`), dividida en 2 secciones (*CEMZOO y Centros de Atención Veterinaria* e *Instituciones Públicas donde Denunciar*) con mapa interactivo Leaflet (`CentersMapIsland`).
   * `/salud-y-vacunas`: Página **estática** con calendario de vacunación recomendado para mascotas, importancia de controles de salud y fechas aproximadas de campañas gratuitas municipales de vacunación antirrábica y esterilización.
   * `/normativa`: Página **estática** (`Normativa`) que unifica los derechos reconocidos, el marco jurídico, las obligaciones de tenencia responsable y la descarga de fichas educativas y normativa oficial desde `public/docs/derechos/`.
@@ -95,7 +95,7 @@ Cada carpeta de módulo debe contener exactamente:
   * **Portal Ciudadano (`MainLayout.astro`):** Barra de navegación superior en escritorio (con los mismos íconos que la barra móvil) y barra inferior en móvil (sin sidebar lateral). Incluye botón explícito **`Cerrar sesión`** cuando hay sesión activa.
   * **Panel Universitario (`PanelLayout.astro`):** Acceso exclusivo para el rol `admin` (los usuarios `ciudadano` tienen prohibido el acceso y son redirigidos a `/`). Implementa un **sidebar fijo a la izquierda** en escritorio y un *drawer* lateral en `<dialog>` para móvil, con vistas `/panel/denuncias` (registro histórico y estadístico), `/panel/usuarios` (gestión de usuarios) y futuro módulo de gestión de campañas UPDS.
 * **Islas de React (`src/islands/`):**
-  * Usar `client:only="react"` para componentes dependientes del navegador como el mapa de Leaflet (`CentersMapIsland`), el asistente interactivo de **4 pasos** (`ComplaintWizardIsland`) y las vistas protegidas del panel (`AdminComplaintsTrayIsland`, `AdminUsersIsland`).
+  * Usar `client:only="react"` para componentes dependientes del navegador como el mapa de Leaflet (`CentersMapIsland`), el asistente interactivo de **5 pasos** (`ComplaintWizardIsland`) y las vistas protegidas del panel (`AdminComplaintsTrayIsland`, `AdminUsersIsland`).
   * Usar `client:load` para componentes interactivos ligeros.
 * **TypeScript Estricto:** Está prohibido el uso de `any` o `@ts-ignore`. Define interfaces explícitas en `src/types/` espejando los esquemas Pydantic del backend.
 * **Estilos:** Utilizar clases utilitarias de **TailwindCSS** y los *design tokens* definidos en `docs/DESIGN_GUIDE.md` (`#5B21B6`, `#E11D48`, `#0D9488`, tipografías `Plus Jakarta Sans` e `Inter`).

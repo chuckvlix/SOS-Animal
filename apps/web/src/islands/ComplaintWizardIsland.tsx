@@ -2,23 +2,39 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Building2,
   Camera,
   Check,
   CheckCircle2,
   ChevronDown,
+  Clock,
   Copy,
   Download,
-  FileText,
+  ExternalLink,
   Info,
   Lock,
   MapPin,
+  Phone,
+  Plus,
+  Printer,
   Save,
   Scale,
   ShieldAlert,
   Trash2,
   Upload,
+  Users,
 } from "lucide-react";
-import { type ChangeEvent, type SyntheticEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ChangeEvent,
+  type SyntheticEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { getFilingAuthorityCenter } from "../data/centers";
+import { findOffenseSheet } from "../data/offenseSheets";
 import { ApiError } from "../services/api";
 import {
   clearStoredAccessToken,
@@ -27,12 +43,16 @@ import {
   updateMyProfile,
 } from "../services/auth";
 import {
+  CI_EXTENSIONS,
   COMPLAINT_STATUS_META,
+  DEFAULT_CI_EXTENSION,
   OFFENSE_MAIN_TYPE_META,
-  formatLocalDateTimeInputDisplay,
-  getCurrentLocalDateTimeInputValue,
+  TARGET_AUTHORITY_META,
+  getCurrentLocalDateInputValue,
   openPresignedPdfDownload,
-  toLocalDateTimeInputValue,
+  splitCiNumber,
+  splitFullName,
+  toLocalDateInputValue,
 } from "../services/complaintLabels";
 import {
   attachComplaintEvidence,
@@ -47,7 +67,6 @@ import {
 } from "../services/complaints";
 import {
   MAX_PHOTOS_PER_COMPLAINT,
-  MIN_PHOTOS_PER_COMPLAINT,
   formatFileSize,
   inferEvidenceType,
   requestPresignedUpload,
@@ -55,11 +74,15 @@ import {
   validateEvidenceFile,
 } from "../services/storage";
 import type {
+  AccusedParty,
+  CiExtension,
   ComplaintEvidenceRead,
   ComplaintPreviewResponse,
   ComplaintRead,
+  ComplaintWitness,
   OffenseCategoryRead,
   OffenseMainType,
+  TargetAuthority,
   UserRead,
 } from "../types";
 import IncidentLocationPicker from "./IncidentLocationPicker";
@@ -73,27 +96,66 @@ interface UploadItemState {
   errorMessage?: string;
 }
 
-type FactFieldKey = "incidentDateLocal" | "incidentAddress" | "description";
-type ProfileFieldKey = "fullName" | "ciNumber" | "phone" | "domicileAddress";
+interface AccusedRowState {
+  id: string;
+  firstName: string;
+  lastName: string;
+  address: string;
+}
+
+interface WitnessRowState {
+  id: string;
+  firstName: string;
+  lastName: string;
+}
+
+interface AccusedRowErrors {
+  firstName?: string;
+  lastName?: string;
+  address?: string;
+}
+
+interface WitnessRowErrors {
+  firstName?: string;
+  lastName?: string;
+}
+
+type FactFieldKey = "incidentDateLocal" | "incidentAddress" | "description" | "animalDescription";
+type ProfileFieldKey =
+  | "firstNames"
+  | "lastNames"
+  | "ciNumberOnly"
+  | "domicileAddress"
+  | "targetAuthority";
 type WizardFieldKey = FactFieldKey | ProfileFieldKey;
 type WizardFieldErrors = Partial<Record<WizardFieldKey, string>>;
 
+const MAX_PARTY_ROWS = 20;
+
 const STEP_LABELS = [
   "1. Tipificación",
-  "2. Hechos y Fotos",
-  "3. Tus Datos y Revisión",
-  "4. Descarga de PDF",
+  "2. Hechos",
+  "3. Pruebas",
+  "4. Denunciante y Revisión",
+  "5. Emisión y Descarga",
 ] as const;
 
-const CI_REGEX = /^[A-Za-z0-9]+(?:[ -][A-Za-z0-9]+)*$/;
-const PHONE_REGEX = /^\+?[0-9]+(?:[ -][0-9]+)*$/;
+const CI_NUMBER_REGEX = /^[A-Za-z0-9]+(?:[ -][A-Za-z0-9]+)*$/;
 
-const RECEIVER_INSTITUTIONS = [
-  "Ministerio Público (Fiscalía de Materia)",
-  "Policía Boliviana — POFOMA",
-  "Centro Municipal de Zoonosis de Sucre (CEMZOO)",
-  "Gobierno Autónomo Municipal de Sucre (GAM Sucre)",
-] as const;
+function makeRowId(prefix: string): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `${prefix}-${crypto.randomUUID()}`;
+  }
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function createEmptyAccusedRow(): AccusedRowState {
+  return { id: makeRowId("accused"), firstName: "", lastName: "", address: "" };
+}
+
+function createEmptyWitnessRow(): WitnessRowState {
+  return { id: makeRowId("witness"), firstName: "", lastName: "" };
+}
 
 function countDigits(value: string): number {
   let count = 0;
@@ -114,14 +176,13 @@ function validateFieldValue(field: WizardFieldKey, rawValue: string): string | u
   switch (field) {
     case "incidentDateLocal": {
       if (!rawValue) {
-        return "Indica la fecha y hora aproximada en que ocurrió el hecho.";
+        return "Indica la fecha aproximada en que ocurrió el hecho.";
       }
-      const parsedDate = new Date(rawValue);
-      if (Number.isNaN(parsedDate.getTime())) {
-        return "La fecha y hora del hecho no es válida.";
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(rawValue)) {
+        return "La fecha del hecho no es válida.";
       }
-      if (parsedDate.getTime() > Date.now()) {
-        return "La fecha y hora del hecho no puede estar en el futuro.";
+      if (rawValue > getCurrentLocalDateInputValue()) {
+        return "La fecha del hecho no puede estar en el futuro.";
       }
       return undefined;
     }
@@ -151,39 +212,42 @@ function validateFieldValue(field: WizardFieldKey, rawValue: string): string | u
       }
       return undefined;
     }
-    case "fullName": {
-      const cleanName = rawValue.trim();
+    case "animalDescription": {
+      const cleanAnimal = rawValue.trim();
+      const meaningfulAnimal = cleanAnimal.replace(/\s+/g, " ");
       if (
-        cleanName.length < 2 ||
-        cleanName.length > 150 ||
-        cleanName.includes("<") ||
-        cleanName.includes(">")
+        meaningfulAnimal.length < 15 ||
+        cleanAnimal.length > 1000 ||
+        cleanAnimal.includes("<") ||
+        cleanAnimal.includes(">")
       ) {
-        return "El nombre completo debe tener entre 2 y 150 caracteres y no incluir '<' ni '>'.";
+        return "Describe al animal o animales afectados (al menos 15 caracteres útiles, máximo 1000 y sin '<' ni '>').";
       }
       return undefined;
     }
-    case "ciNumber": {
+    case "firstNames": {
+      const clean = rawValue.trim();
+      if (clean.length < 2 || clean.length > 75 || clean.includes("<") || clean.includes(">")) {
+        return "Ingresa tu(s) nombre(s) (entre 2 y 75 caracteres, sin '<' ni '>').";
+      }
+      return undefined;
+    }
+    case "lastNames": {
+      const clean = rawValue.trim();
+      if (clean.length < 2 || clean.length > 75 || clean.includes("<") || clean.includes(">")) {
+        return "Ingresa tu(s) apellido(s) (entre 2 y 75 caracteres, sin '<' ni '>').";
+      }
+      return undefined;
+    }
+    case "ciNumberOnly": {
       const cleanCi = rawValue.trim();
       if (
         cleanCi.length < 4 ||
-        cleanCi.length > 30 ||
-        !CI_REGEX.test(cleanCi) ||
+        cleanCi.length > 24 ||
+        !CI_NUMBER_REGEX.test(cleanCi) ||
         countDigits(cleanCi) < 4
       ) {
-        return "Ingresa un C.I. válido (mínimo 4 dígitos, ejemplo: 7482910 CH).";
-      }
-      return undefined;
-    }
-    case "phone": {
-      const cleanPhone = rawValue.trim();
-      if (
-        cleanPhone.length < 6 ||
-        cleanPhone.length > 30 ||
-        !PHONE_REGEX.test(cleanPhone) ||
-        countDigits(cleanPhone) < 6
-      ) {
-        return "Ingresa un teléfono válido (mínimo 6 dígitos, ejemplo: +591 71234567).";
+        return "Ingresa un Nro. de C.I. válido (mínimo 4 dígitos, ejemplo: 7482910).";
       }
       return undefined;
     }
@@ -199,7 +263,154 @@ function validateFieldValue(field: WizardFieldKey, rawValue: string): string | u
       }
       return undefined;
     }
+    case "targetAuthority": {
+      if (rawValue !== "FISCALIA" && rawValue !== "FELCDA") {
+        return "Selecciona la instancia a la cual dirigirás la denuncia (Fiscalía o FELCDA).";
+      }
+      return undefined;
+    }
   }
+}
+
+function hydrateAccusedRows(complaint: ComplaintRead): AccusedRowState[] {
+  if (complaint.accused_parties && complaint.accused_parties.length > 0) {
+    return complaint.accused_parties.map((party) => ({
+      id: makeRowId("accused"),
+      firstName: party.first_name ?? "",
+      lastName: party.last_name ?? "",
+      address: party.address ?? "",
+    }));
+  }
+  if (complaint.accused_name && complaint.accused_name !== "Autor o autores") {
+    return [
+      {
+        id: makeRowId("accused"),
+        firstName: complaint.accused_name,
+        lastName: "",
+        address: complaint.accused_address ?? "",
+      },
+    ];
+  }
+  return [createEmptyAccusedRow()];
+}
+
+function hydrateWitnessRows(complaint: ComplaintRead): WitnessRowState[] {
+  if (complaint.witnesses && complaint.witnesses.length > 0) {
+    return complaint.witnesses.map((witness) => ({
+      id: makeRowId("witness"),
+      firstName: witness.first_name ?? "",
+      lastName: witness.last_name ?? "",
+    }));
+  }
+  return [createEmptyWitnessRow()];
+}
+
+interface FilingAddressCardProps {
+  authority: TargetAuthority | null;
+}
+
+function FilingAddressCard({ authority }: FilingAddressCardProps) {
+  const center = authority ? getFilingAuthorityCenter(authority) : null;
+
+  if (!center) {
+    return (
+      <div className="mt-6 rounded-2xl border border-primary/20 bg-primary-soft/45 p-5">
+        <h3 className="m-0 font-display text-sm font-bold text-text-primary">
+          ¿Dónde presentar este Documento de Denuncia de manera presencial?
+        </h3>
+        <p className="mt-2 mb-0 text-xs leading-relaxed text-text-secondary">
+          Imprime el documento completo, fírmalo junto con una fotocopia de tu Cédula de Identidad y preséntalo ante{" "}
+          <strong>Fiscalía Departamental de Chuquisaca</strong> o <strong>FELCDA (Policía Boliviana)</strong>.
+        </p>
+      </div>
+    );
+  }
+
+  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+    `${center.latitude},${center.longitude}`,
+  )}`;
+
+  return (
+    <div className="mt-6 rounded-2xl border border-primary/25 bg-primary-soft/40 p-5">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex items-start gap-2.5">
+          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-white">
+            <Building2 aria-hidden="true" className="h-4 w-4" />
+          </span>
+          <div>
+            <p className="m-0 text-[11px] font-bold uppercase tracking-wide text-primary">
+              Presentación presencial · Instancia elegida
+            </p>
+            <h3 className="mt-0.5 mb-0 font-display text-base font-bold text-text-primary">
+              {center.name}
+            </h3>
+          </div>
+        </div>
+        <span className="rounded-full border border-primary/20 bg-bg-surface px-2.5 py-0.5 text-[11px] font-semibold text-primary">
+          {center.categoryLabel}
+        </span>
+      </div>
+
+      <dl className="m-0 mt-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+        <div className="flex items-start gap-2">
+          <MapPin aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+          <div>
+            <dt className="font-semibold text-text-secondary">Dirección exacta</dt>
+            <dd className="m-0 mt-0.5 font-medium text-text-primary">
+              {center.address}
+              {center.reference ? ` (${center.reference})` : ""}
+            </dd>
+          </div>
+        </div>
+
+        <div className="flex items-start gap-2">
+          <Clock aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+          <div>
+            <dt className="font-semibold text-text-secondary">Horario de atención</dt>
+            <dd className="m-0 mt-0.5 font-medium text-text-primary">{center.openingHours}</dd>
+          </div>
+        </div>
+
+        {center.phones.length > 0 && (
+          <div className="flex items-start gap-2">
+            <Phone aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            <div>
+              <dt className="font-semibold text-text-secondary">Teléfonos de contacto</dt>
+              <dd className="tabular-nums m-0 mt-0.5 font-medium text-text-primary">
+                {center.phones.join(" · ")}
+              </dd>
+            </div>
+          </div>
+        )}
+      </dl>
+
+      <ol className="mt-4 mb-0 list-decimal space-y-1 border-t border-primary/15 pt-3 pl-4 text-xs leading-relaxed text-text-secondary">
+        <li>Imprime o descarga el Documento de Denuncia completo (incluye el Anexo Fotográfico al final).</li>
+        <li>Fírmalo al pie y adjunta fotocopia de tu Cédula de Identidad.</li>
+        <li>
+          Preséntalo en <strong>{center.name}</strong> ({center.address}). SOS Animal no realiza seguimiento procesal posterior dentro de la plataforma.
+        </li>
+      </ol>
+
+      <div className="mt-4 flex flex-wrap gap-2.5">
+        <a
+          href={mapsUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-primary/30 bg-bg-surface px-3.5 py-2 text-xs font-semibold text-primary no-underline hover:bg-primary-soft"
+        >
+          <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
+          <span>Abrir ubicación en Google Maps</span>
+        </a>
+        <a
+          href="/centros-de-atencion"
+          className="inline-flex min-h-[40px] items-center rounded-xl border border-border bg-bg-surface px-3.5 py-2 text-xs font-semibold text-text-primary no-underline hover:bg-bg-canvas"
+        >
+          Ver mapa y centros en Sucre
+        </a>
+      </div>
+    </div>
+  );
 }
 
 export default function ComplaintWizardIsland() {
@@ -214,17 +425,25 @@ export default function ComplaintWizardIsland() {
   const [selectedMainType, setSelectedMainType] = useState<OffenseMainType | null>(null);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
 
-  const [incidentDateLocal, setIncidentDateLocal] = useState(getCurrentLocalDateTimeInputValue);
+  const [incidentDateLocal, setIncidentDateLocal] = useState(getCurrentLocalDateInputValue);
   const [incidentAddress, setIncidentAddress] = useState("");
   const [latitude, setLatitude] = useState<number | null>(null);
   const [longitude, setLongitude] = useState<number | null>(null);
   const [mapExpanded, setMapExpanded] = useState(false);
+  const [accusedRows, setAccusedRows] = useState<AccusedRowState[]>(() => [createEmptyAccusedRow()]);
+  const [accusedRowErrors, setAccusedRowErrors] = useState<Record<string, AccusedRowErrors>>({});
+  const [animalDescription, setAnimalDescription] = useState("");
   const [description, setDescription] = useState("");
 
-  const [fullName, setFullName] = useState("");
-  const [ciNumber, setCiNumber] = useState("");
-  const [phone, setPhone] = useState("");
+  const [witnessRows, setWitnessRows] = useState<WitnessRowState[]>(() => [createEmptyWitnessRow()]);
+  const [witnessRowErrors, setWitnessRowErrors] = useState<Record<string, WitnessRowErrors>>({});
+
+  const [firstNames, setFirstNames] = useState("");
+  const [lastNames, setLastNames] = useState("");
+  const [ciNumberOnly, setCiNumberOnly] = useState("");
+  const [ciExtension, setCiExtension] = useState<CiExtension>(DEFAULT_CI_EXTENSION);
   const [domicileAddress, setDomicileAddress] = useState("");
+  const [targetAuthority, setTargetAuthority] = useState<TargetAuthority | null>(null);
 
   const [draftComplaint, setDraftComplaint] = useState<ComplaintRead | null>(null);
   const [alreadySubmittedView, setAlreadySubmittedView] = useState<ComplaintRead | null>(null);
@@ -240,6 +459,7 @@ export default function ComplaintWizardIsland() {
   const [savingProfile, setSavingProfile] = useState(false);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [previewData, setPreviewData] = useState<ComplaintPreviewResponse | null>(null);
+  const [previewError, setPreviewError] = useState(false);
   const [submittingFinal, setSubmittingFinal] = useState(false);
   const [submittedComplaint, setSubmittedComplaint] = useState<ComplaintRead | null>(null);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
@@ -249,6 +469,7 @@ export default function ComplaintWizardIsland() {
   const stepErrorRef = useRef<HTMLDivElement>(null);
   const confirmDialogRef = useRef<HTMLDialogElement>(null);
   const cancelConfirmButtonRef = useRef<HTMLButtonElement>(null);
+  const finalPreviewIframeRef = useRef<HTMLIFrameElement>(null);
   const hasMovedStepRef = useRef(false);
   const draftSavePromiseRef = useRef<Promise<ComplaintRead | null> | null>(null);
   const createdObjectUrlsRef = useRef<Set<string>>(new Set());
@@ -256,10 +477,14 @@ export default function ComplaintWizardIsland() {
   const incidentDateInputRef = useRef<HTMLInputElement>(null);
   const incidentAddressInputRef = useRef<HTMLInputElement>(null);
   const descriptionInputRef = useRef<HTMLTextAreaElement>(null);
-  const fullNameInputRef = useRef<HTMLInputElement>(null);
+  const animalDescriptionInputRef = useRef<HTMLTextAreaElement>(null);
+  const firstNamesInputRef = useRef<HTMLInputElement>(null);
+  const lastNamesInputRef = useRef<HTMLInputElement>(null);
   const ciInputRef = useRef<HTMLInputElement>(null);
-  const phoneInputRef = useRef<HTMLInputElement>(null);
   const domicileInputRef = useRef<HTMLInputElement>(null);
+  const authorityFieldsetRef = useRef<HTMLFieldSetElement>(null);
+  const accusedFirstNameRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const witnessInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   useEffect(() => {
     const objectUrls = createdObjectUrlsRef.current;
@@ -269,6 +494,16 @@ export default function ComplaintWizardIsland() {
       }
       objectUrls.clear();
     };
+  }, []);
+
+  const hydrateUserFields = useCallback((user: UserRead) => {
+    const parsedName = splitFullName(user.full_name ?? "");
+    const parsedCi = splitCiNumber(user.ci_number);
+    setFirstNames(parsedName.firstNames);
+    setLastNames(parsedName.lastNames);
+    setCiNumberOnly(parsedCi.number);
+    setCiExtension(parsedCi.extension);
+    setDomicileAddress(user.address ?? "");
   }, []);
 
   useEffect(() => {
@@ -293,10 +528,7 @@ export default function ComplaintWizardIsland() {
 
         setCurrentUser(user);
         setCategories(catalog);
-        setFullName(user.full_name ?? "");
-        setCiNumber(user.ci_number ?? "");
-        setPhone(user.phone ?? "");
-        setDomicileAddress(user.address ?? "");
+        hydrateUserFields(user);
 
         if (draftParam) {
           try {
@@ -319,14 +551,20 @@ export default function ComplaintWizardIsland() {
               setSelectedMainType(loaded.offense_category.main_type);
               setSelectedCategoryId(loaded.offense_category.id);
             }
-            setIncidentDateLocal(toLocalDateTimeInputValue(loaded.incident_date));
+            setIncidentDateLocal(toLocalDateInputValue(loaded.incident_date));
             setIncidentAddress(loaded.incident_address);
             setLatitude(loaded.latitude);
             setLongitude(loaded.longitude);
             setMapExpanded(loaded.latitude !== null && loaded.longitude !== null);
+            setAccusedRows(hydrateAccusedRows(loaded));
+            setWitnessRows(hydrateWitnessRows(loaded));
+            setTargetAuthority(loaded.target_authority ?? null);
+            setAnimalDescription(loaded.animal_description ?? "");
             setDescription(loaded.description);
-            setStep(loaded.evidences.length >= MIN_PHOTOS_PER_COMPLAINT ? 3 : 2);
-            setDraftWarning("Borrador recuperado. Revisa los datos antes de emitir el Documento de Denuncia.");
+            setStep(2);
+            setDraftWarning(
+              "Borrador recuperado. Revisa cada paso antes de emitir el Documento de Denuncia.",
+            );
           } catch (draftErr) {
             if (cancelled) {
               return;
@@ -364,7 +602,7 @@ export default function ComplaintWizardIsland() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [hydrateUserFields]);
 
   useEffect(() => {
     if (!hasMovedStepRef.current) {
@@ -374,13 +612,20 @@ export default function ComplaintWizardIsland() {
     stepHeadingRef.current?.focus();
   }, [step]);
 
+  const invalidatePreview = useCallback(() => {
+    setPreviewData(null);
+    setPreviewError(false);
+  }, []);
+
   const loadHtmlPreview = useCallback(async (complaintId: string): Promise<void> => {
     setLoadingPreview(true);
+    setPreviewError(false);
     setStepError(null);
     try {
       const preview = await fetchComplaintPreview(complaintId);
       setPreviewData(preview);
     } catch (err) {
+      setPreviewError(true);
       if (err instanceof ApiError && err.status === 401) {
         clearStoredAccessToken();
         redirectToLoginWithNext();
@@ -397,10 +642,22 @@ export default function ComplaintWizardIsland() {
   }, []);
 
   useEffect(() => {
-    if (step === 3 && draftComplaint && !previewData && !loadingPreview) {
+    if (
+      (step === 4 || step === 5) &&
+      draftComplaint &&
+      !previewData &&
+      !loadingPreview &&
+      !previewError
+    ) {
       void loadHtmlPreview(draftComplaint.id);
     }
-  }, [step, draftComplaint, previewData, loadingPreview, loadHtmlPreview]);
+  }, [step, draftComplaint, previewData, loadingPreview, previewError, loadHtmlPreview]);
+
+  useEffect(() => {
+    if (alreadySubmittedView && !previewData && !loadingPreview && !previewError) {
+      void loadHtmlPreview(alreadySubmittedView.id);
+    }
+  }, [alreadySubmittedView, previewData, loadingPreview, previewError, loadHtmlPreview]);
 
   const filteredCategories = useMemo(() => {
     if (!selectedMainType) {
@@ -416,14 +673,19 @@ export default function ComplaintWizardIsland() {
     return categories.find((item) => item.id === selectedCategoryId) ?? null;
   }, [categories, selectedCategoryId]);
 
-  const isProfileComplete = useMemo(() => {
+  const selectedSheet = useMemo(() => {
+    return findOffenseSheet(selectedCategory?.subtype_name);
+  }, [selectedCategory]);
+
+  const isStep4Ready = useMemo(() => {
     return (
-      !validateFieldValue("fullName", fullName) &&
-      !validateFieldValue("ciNumber", ciNumber) &&
-      !validateFieldValue("phone", phone) &&
-      !validateFieldValue("domicileAddress", domicileAddress)
+      !validateFieldValue("firstNames", firstNames) &&
+      !validateFieldValue("lastNames", lastNames) &&
+      !validateFieldValue("ciNumberOnly", ciNumberOnly) &&
+      !validateFieldValue("domicileAddress", domicileAddress) &&
+      !validateFieldValue("targetAuthority", targetAuthority ?? "")
     );
-  }, [fullName, ciNumber, phone, domicileAddress]);
+  }, [firstNames, lastNames, ciNumberOnly, domicileAddress, targetAuthority]);
 
   const clearFieldError = (field: WizardFieldKey) => {
     setFieldErrors((prev) => {
@@ -441,10 +703,12 @@ export default function ComplaintWizardIsland() {
       incidentDateLocal: incidentDateInputRef.current,
       incidentAddress: incidentAddressInputRef.current,
       description: descriptionInputRef.current,
-      fullName: fullNameInputRef.current,
-      ciNumber: ciInputRef.current,
-      phone: phoneInputRef.current,
+      animalDescription: animalDescriptionInputRef.current,
+      firstNames: firstNamesInputRef.current,
+      lastNames: lastNamesInputRef.current,
+      ciNumberOnly: ciInputRef.current,
       domicileAddress: domicileInputRef.current,
+      targetAuthority: authorityFieldsetRef.current,
     };
     const target = refMap[field];
     target?.focus();
@@ -461,8 +725,151 @@ export default function ComplaintWizardIsland() {
   const goToStep = (nextStep: number) => {
     setStepError(null);
     setFieldErrors({});
+    setAccusedRowErrors({});
+    setWitnessRowErrors({});
     setStepStatusMessage(null);
     setStep(nextStep);
+  };
+
+  const handleStepperJump = async (targetStep: number) => {
+    if (targetStep === step || savingDraft || savingProfile) {
+      return;
+    }
+
+    if (
+      step === 1 &&
+      targetStep >= 3 &&
+      draftComplaint &&
+      selectedCategoryId !== draftComplaint.offense_category_id
+    ) {
+      const saved = await persistDraftFacts();
+      if (!saved) {
+        return;
+      }
+    } else if (step === 2 && targetStep >= 3) {
+      const saved = await persistDraftFacts();
+      if (!saved) {
+        return;
+      }
+    } else if (step === 3 && targetStep >= 4) {
+      const activeUploads = uploadQueue.some((item) => item.status === "uploading");
+      if (activeUploads) {
+        setStepError("Espera a que termine la subida de fotografías antes de continuar.");
+        focusStepError();
+        return;
+      }
+      const saved = await persistDraftWitnesses();
+      if (!saved) {
+        return;
+      }
+      invalidatePreview();
+    }
+
+    goToStep(targetStep);
+  };
+
+  const validateAccusedRows = (): {
+    parties: AccusedParty[] | null;
+    message: string | null;
+    focusRowId: string | null;
+  } => {
+    const rowErrors: Record<string, AccusedRowErrors> = {};
+    const parties: AccusedParty[] = [];
+    let firstMessage: string | null = null;
+    let focusRowId: string | null = null;
+
+    for (const row of accusedRows) {
+      const first = row.firstName.trim();
+      const last = row.lastName.trim();
+      const addr = row.address.trim();
+      if (!first && !last && !addr) {
+        continue;
+      }
+
+      const errs: AccusedRowErrors = {};
+      if (!first) {
+        errs.firstName = "Ingresa el nombre del denunciado o deja toda la fila vacía.";
+      } else if (first.length > 100 || first.includes("<") || first.includes(">")) {
+        errs.firstName = "El nombre debe tener entre 1 y 100 caracteres sin '<' ni '>'.";
+      }
+
+      if (last && (last.length > 100 || last.includes("<") || last.includes(">"))) {
+        errs.lastName = "El apellido debe tener hasta 100 caracteres sin '<' ni '>'.";
+      }
+      if (addr && (addr.length > 255 || addr.includes("<") || addr.includes(">"))) {
+        errs.address = "El domicilio debe tener hasta 255 caracteres sin '<' ni '>'.";
+      }
+
+      if (errs.firstName || errs.lastName || errs.address) {
+        rowErrors[row.id] = errs;
+        if (!firstMessage) {
+          firstMessage = errs.firstName ?? errs.lastName ?? errs.address ?? null;
+          focusRowId = row.id;
+        }
+        continue;
+      }
+
+      parties.push({
+        first_name: first,
+        last_name: last || null,
+        address: addr || null,
+      });
+    }
+
+    setAccusedRowErrors(rowErrors);
+    if (firstMessage) {
+      return { parties: null, message: firstMessage, focusRowId };
+    }
+    return { parties, message: null, focusRowId: null };
+  };
+
+  const validateWitnessRows = (): {
+    witnesses: ComplaintWitness[] | null;
+    message: string | null;
+    focusInputKey: string | null;
+  } => {
+    const rowErrors: Record<string, WitnessRowErrors> = {};
+    const witnesses: ComplaintWitness[] = [];
+    let firstMessage: string | null = null;
+    let focusInputKey: string | null = null;
+
+    for (const row of witnessRows) {
+      const first = row.firstName.trim();
+      const last = row.lastName.trim();
+      if (!first && !last) {
+        continue;
+      }
+
+      const errs: WitnessRowErrors = {};
+      if (!first) {
+        errs.firstName = "Ingresa el nombre del testigo.";
+      } else if (first.length > 100 || first.includes("<") || first.includes(">")) {
+        errs.firstName = "El nombre debe tener entre 1 y 100 caracteres sin '<' ni '>'.";
+      }
+
+      if (!last) {
+        errs.lastName = "Ingresa el apellido del testigo.";
+      } else if (last.length > 100 || last.includes("<") || last.includes(">")) {
+        errs.lastName = "El apellido debe tener entre 1 y 100 caracteres sin '<' ni '>'.";
+      }
+
+      if (errs.firstName || errs.lastName) {
+        rowErrors[row.id] = errs;
+        if (!firstMessage) {
+          firstMessage = errs.firstName ?? errs.lastName ?? null;
+          focusInputKey = errs.firstName ? `${row.id}:first` : `${row.id}:last`;
+        }
+        continue;
+      }
+
+      witnesses.push({ first_name: first, last_name: last });
+    }
+
+    setWitnessRowErrors(rowErrors);
+    if (firstMessage) {
+      return { witnesses: null, message: firstMessage, focusInputKey };
+    }
+    return { witnesses, message: null, focusInputKey: null };
   };
 
   const validateFactInputs = (): {
@@ -473,6 +880,7 @@ export default function ComplaintWizardIsland() {
       ["incidentDateLocal", incidentDateLocal],
       ["incidentAddress", incidentAddress],
       ["description", description],
+      ["animalDescription", animalDescription],
     ];
 
     const errors: WizardFieldErrors = {};
@@ -495,6 +903,7 @@ export default function ComplaintWizardIsland() {
       incidentDateLocal: errors.incidentDateLocal,
       incidentAddress: errors.incidentAddress,
       description: errors.description,
+      animalDescription: errors.animalDescription,
     }));
 
     if (firstMessage) {
@@ -518,15 +927,16 @@ export default function ComplaintWizardIsland() {
     return { message: null, firstInvalidField: null };
   };
 
-  const validateProfileInputs = (): {
+  const validateStep4Inputs = (): {
     message: string | null;
     firstInvalidField: ProfileFieldKey | null;
   } => {
     const fieldsToCheck: [ProfileFieldKey, string][] = [
-      ["fullName", fullName],
-      ["ciNumber", ciNumber],
-      ["phone", phone],
+      ["firstNames", firstNames],
+      ["lastNames", lastNames],
+      ["ciNumberOnly", ciNumberOnly],
       ["domicileAddress", domicileAddress],
+      ["targetAuthority", targetAuthority ?? ""],
     ];
 
     const errors: WizardFieldErrors = {};
@@ -546,10 +956,11 @@ export default function ComplaintWizardIsland() {
 
     setFieldErrors((prev) => ({
       ...prev,
-      fullName: errors.fullName,
-      ciNumber: errors.ciNumber,
-      phone: errors.phone,
+      firstNames: errors.firstNames,
+      lastNames: errors.lastNames,
+      ciNumberOnly: errors.ciNumberOnly,
       domicileAddress: errors.domicileAddress,
+      targetAuthority: errors.targetAuthority,
     }));
 
     return { message: firstMessage, firstInvalidField };
@@ -570,6 +981,22 @@ export default function ComplaintWizardIsland() {
       }
       return null;
     }
+
+    const { parties, message: accusedMsg, focusRowId } = validateAccusedRows();
+    if (accusedMsg || parties === null) {
+      setStepError(accusedMsg ?? "Revisa los datos de los denunciados.");
+      if (focusRowId) {
+        accusedFirstNameRefs.current[focusRowId]?.focus();
+        accusedFirstNameRefs.current[focusRowId]?.scrollIntoView({
+          behavior: "smooth",
+          block: "center",
+        });
+      } else {
+        focusStepError();
+      }
+      return null;
+    }
+
     if (!selectedCategoryId) {
       return null;
     }
@@ -580,13 +1007,14 @@ export default function ComplaintWizardIsland() {
       setStepStatusMessage(null);
 
       try {
-        const isoIncidentDate = new Date(incidentDateLocal).toISOString();
         const payload = {
           offense_category_id: selectedCategoryId,
-          incident_date: isoIncidentDate,
+          incident_date: incidentDateLocal,
           incident_address: incidentAddress.trim(),
           latitude,
           longitude,
+          accused_parties: parties,
+          animal_description: animalDescription.trim(),
           description: description.trim(),
         };
 
@@ -596,7 +1024,7 @@ export default function ComplaintWizardIsland() {
 
         setDraftComplaint(saved);
         setEvidences(saved.evidences ?? evidences);
-        setPreviewData(null);
+        invalidatePreview();
 
         const nextUrl = `/denunciar?draft=${encodeURIComponent(saved.id)}`;
         if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
@@ -627,46 +1055,34 @@ export default function ComplaintWizardIsland() {
     return task;
   };
 
-  const persistProfileUpdate = async (): Promise<UserRead | null> => {
-    const { message: validationMsg, firstInvalidField } = validateProfileInputs();
-    if (validationMsg) {
-      setStepError(validationMsg);
-      if (firstInvalidField) {
-        focusWizardField(firstInvalidField);
+  const persistDraftWitnesses = async (): Promise<ComplaintRead | null> => {
+    if (!draftComplaint) {
+      return null;
+    }
+    const { witnesses, message: witnessMsg, focusInputKey } = validateWitnessRows();
+    if (witnessMsg || witnesses === null) {
+      setStepError(witnessMsg ?? "Revisa los datos de los testigos.");
+      if (focusInputKey) {
+        witnessInputRefs.current[focusInputKey]?.focus();
+        witnessInputRefs.current[focusInputKey]?.scrollIntoView({
+          behavior: "smooth",
+          block: "center",
+        });
       } else {
         focusStepError();
       }
       return null;
     }
 
-    const nextFullName = fullName.trim();
-    const nextCi = ciNumber.trim();
-    const nextPhone = phone.trim();
-    const nextDomicile = domicileAddress.trim();
-
-    const needsUpdate =
-      !currentUser ||
-      currentUser.full_name !== nextFullName ||
-      currentUser.ci_number !== nextCi ||
-      currentUser.phone !== nextPhone ||
-      currentUser.address !== nextDomicile;
-
-    if (!needsUpdate && currentUser) {
-      return currentUser;
-    }
-
-    setSavingProfile(true);
+    setSavingDraft(true);
     setStepError(null);
+    setStepStatusMessage(null);
     try {
-      const updatedUser = await updateMyProfile({
-        full_name: nextFullName,
-        ci_number: nextCi,
-        phone: nextPhone,
-        address: nextDomicile,
-      });
-      setCurrentUser(updatedUser);
-      setPreviewData(null);
-      return updatedUser;
+      const updated = await updateDraftComplaint(draftComplaint.id, { witnesses });
+      setDraftComplaint(updated);
+      setEvidences(updated.evidences ?? evidences);
+      invalidatePreview();
+      return updated;
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         clearStoredAccessToken();
@@ -676,7 +1092,133 @@ export default function ComplaintWizardIsland() {
       setStepError(
         err instanceof Error && err.message
           ? err.message
-          : "No pudimos actualizar tus datos personales.",
+          : "No se pudieron guardar los testigos en el borrador.",
+      );
+      focusStepError();
+      return null;
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
+  const persistProfileAndAuthority = async (
+    authorityOverride?: TargetAuthority,
+  ): Promise<{ user: UserRead; complaint: ComplaintRead } | null> => {
+    if (!draftComplaint) {
+      return null;
+    }
+
+    const activeAuthority = authorityOverride ?? targetAuthority;
+    const { message: validationMsg, firstInvalidField } = validateStep4Inputs();
+    if (validationMsg && !authorityOverride) {
+      setStepError(validationMsg);
+      if (firstInvalidField) {
+        focusWizardField(firstInvalidField);
+      } else {
+        focusStepError();
+      }
+      return null;
+    }
+
+    if (authorityOverride) {
+      const profileError =
+        validateFieldValue("firstNames", firstNames) ||
+        validateFieldValue("lastNames", lastNames) ||
+        validateFieldValue("ciNumberOnly", ciNumberOnly) ||
+        validateFieldValue("domicileAddress", domicileAddress);
+      if (profileError) {
+        setSavingProfile(true);
+        setStepError(null);
+        try {
+          const updatedComplaint = await updateDraftComplaint(draftComplaint.id, {
+            target_authority: authorityOverride,
+          });
+          setDraftComplaint(updatedComplaint);
+          invalidatePreview();
+          return currentUser ? { user: currentUser, complaint: updatedComplaint } : null;
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 401) {
+            clearStoredAccessToken();
+            redirectToLoginWithNext();
+            return null;
+          }
+          setStepError(
+            err instanceof Error && err.message
+              ? err.message
+              : "No pudimos actualizar la instancia destinataria.",
+          );
+          return null;
+        } finally {
+          setSavingProfile(false);
+        }
+      }
+    }
+
+    const composedFullName = `${firstNames.trim()} ${lastNames.trim()}`.replace(/\s+/g, " ").trim();
+    const composedCi = `${ciNumberOnly.trim()} ${ciExtension}`.trim();
+    const nextDomicile = domicileAddress.trim();
+
+    if (composedFullName.length > 150) {
+      setFieldErrors((prev) => ({
+        ...prev,
+        lastNames: "El nombre completo combinado no puede superar 150 caracteres.",
+      }));
+      setStepError("El nombre completo combinado no puede superar 150 caracteres.");
+      focusWizardField("lastNames");
+      return null;
+    }
+    if (composedCi.length > 30) {
+      setFieldErrors((prev) => ({
+        ...prev,
+        ciNumberOnly: "El Nro. de C.I. junto con la extensión no puede superar 30 caracteres.",
+      }));
+      setStepError("El Nro. de C.I. junto con la extensión no puede superar 30 caracteres.");
+      focusWizardField("ciNumberOnly");
+      return null;
+    }
+
+    setSavingProfile(true);
+    setStepError(null);
+    try {
+      let nextUser = currentUser;
+      const needsProfileUpdate =
+        !currentUser ||
+        currentUser.full_name !== composedFullName ||
+        currentUser.ci_number !== composedCi ||
+        currentUser.address !== nextDomicile;
+
+      if (needsProfileUpdate) {
+        nextUser = await updateMyProfile({
+          full_name: composedFullName,
+          ci_number: composedCi,
+          address: nextDomicile,
+        });
+        setCurrentUser(nextUser);
+      }
+
+      let nextComplaint = draftComplaint;
+      if (activeAuthority && draftComplaint.target_authority !== activeAuthority) {
+        nextComplaint = await updateDraftComplaint(draftComplaint.id, {
+          target_authority: activeAuthority,
+        });
+        setDraftComplaint(nextComplaint);
+      }
+
+      invalidatePreview();
+      if (!nextUser) {
+        return null;
+      }
+      return { user: nextUser, complaint: nextComplaint };
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearStoredAccessToken();
+        redirectToLoginWithNext();
+        return null;
+      }
+      setStepError(
+        err instanceof Error && err.message
+          ? err.message
+          : "No pudimos guardar tus datos o la instancia destinataria.",
       );
       focusStepError();
       return null;
@@ -694,12 +1236,27 @@ export default function ComplaintWizardIsland() {
     goToStep(2);
   };
 
-  const handleSaveDraftClick = async () => {
+  const handleSaveDraftFactsClick = async () => {
     const saved = await persistDraftFacts();
     if (saved) {
       setStepStatusMessage(
-        "Borrador guardado. Puedes adjuntar fotografías, editarlo luego desde Mis Denuncias o continuar al Paso 3.",
+        "Borrador guardado. Puedes continuar al Paso 3 o retomarlo luego desde Mis Denuncias.",
       );
+    }
+  };
+
+  const handleContinueToStep3 = async () => {
+    const saved = await persistDraftFacts();
+    if (!saved) {
+      return;
+    }
+    goToStep(3);
+  };
+
+  const handleSaveWitnessesClick = async () => {
+    const saved = await persistDraftWitnesses();
+    if (saved) {
+      setStepStatusMessage("Pruebas y testigos guardados en tu borrador.");
     }
   };
 
@@ -736,7 +1293,7 @@ export default function ComplaintWizardIsland() {
         setStepError((prev) =>
           prev
             ? `Antes de adjuntar fotografías: ${prev}`
-            : "Completa la fecha, dirección y relato del hecho antes de subir fotografías.",
+            : "Completa los hechos en el Paso 2 antes de subir fotografías.",
         );
         return;
       }
@@ -798,7 +1355,7 @@ export default function ComplaintWizardIsland() {
         createdObjectUrlsRef.current.add(previewObjectUrl);
         setLocalThumbnails((prev) => ({ ...prev, [attached.id]: previewObjectUrl }));
         setEvidences((prev) => [...prev, attached]);
-        setPreviewData(null);
+        invalidatePreview();
         setUploadQueue((prev) => prev.filter((item) => item.localId !== localId));
         setStepStatusMessage(`Fotografía "${file.name}" agregada al Anexo Fotográfico.`);
       } catch (err) {
@@ -844,7 +1401,7 @@ export default function ComplaintWizardIsland() {
         return next;
       });
       setEvidences((prev) => prev.filter((item) => item.id !== evidenceId));
-      setPreviewData(null);
+      invalidatePreview();
       setStepStatusMessage("Fotografía quitada del borrador.");
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -863,7 +1420,7 @@ export default function ComplaintWizardIsland() {
     }
   };
 
-  const handleContinueToStep3 = async () => {
+  const handleContinueToStep4 = async () => {
     const activeUploads = uploadQueue.some((item) => item.status === "uploading");
     if (activeUploads) {
       setStepError("Espera a que termine la subida de fotografías antes de continuar.");
@@ -871,21 +1428,35 @@ export default function ComplaintWizardIsland() {
       return;
     }
 
-    const saved = await persistDraftFacts();
+    const saved = await persistDraftWitnesses();
     if (!saved) {
       return;
     }
 
-    if (evidences.length < MIN_PHOTOS_PER_COMPLAINT || evidences.length > MAX_PHOTOS_PER_COMPLAINT) {
+    if (evidences.length > MAX_PHOTOS_PER_COMPLAINT) {
       setStepError(
-        `Debes adjuntar entre ${MIN_PHOTOS_PER_COMPLAINT} y ${MAX_PHOTOS_PER_COMPLAINT} fotografías para generar el Anexo Fotográfico del PDF.`,
+        `Puedes adjuntar hasta ${MAX_PHOTOS_PER_COMPLAINT} fotografías en el Anexo Fotográfico del PDF.`,
       );
       focusStepError();
       return;
     }
 
-    setPreviewData(null);
-    goToStep(3);
+    invalidatePreview();
+    goToStep(4);
+  };
+
+  const handleSelectAuthority = async (nextAuthority: TargetAuthority) => {
+    setTargetAuthority(nextAuthority);
+    clearFieldError("targetAuthority");
+    setStepError(null);
+    setStepStatusMessage(null);
+    if (!draftComplaint) {
+      return;
+    }
+    const result = await persistProfileAndAuthority(nextAuthority);
+    if (result) {
+      await loadHtmlPreview(result.complaint.id);
+    }
   };
 
   const handleRefreshProfileAndPreview = async (event?: SyntheticEvent<HTMLFormElement>) => {
@@ -895,31 +1466,33 @@ export default function ComplaintWizardIsland() {
     if (!draftComplaint) {
       return;
     }
-    const updated = await persistProfileUpdate();
-    if (!updated) {
+    const saved = await persistProfileAndAuthority();
+    if (!saved) {
       return;
     }
-    await loadHtmlPreview(draftComplaint.id);
-    setStepStatusMessage("Datos personales guardados y vista previa del Documento de Denuncia actualizada.");
+    await loadHtmlPreview(saved.complaint.id);
+    setStepStatusMessage(
+      "Datos del denunciante, instancia y vista previa del Documento de Denuncia actualizados.",
+    );
   };
 
   const handleRequestSubmitDialog = async () => {
     if (!draftComplaint) {
-      setStepError("Guarda primero los hechos y fotografías en el Paso 2.");
+      setStepError("Guarda primero los hechos en el Paso 2.");
       focusStepError();
       return;
     }
 
-    if (evidences.length < MIN_PHOTOS_PER_COMPLAINT || evidences.length > MAX_PHOTOS_PER_COMPLAINT) {
+    if (evidences.length > MAX_PHOTOS_PER_COMPLAINT) {
       setStepError(
-        `Debes tener entre ${MIN_PHOTOS_PER_COMPLAINT} y ${MAX_PHOTOS_PER_COMPLAINT} fotografías adjuntas antes de emitir el Documento de Denuncia.`,
+        `Puedes tener hasta ${MAX_PHOTOS_PER_COMPLAINT} fotografías adjuntas antes de emitir el Documento de Denuncia.`,
       );
       focusStepError();
       return;
     }
 
-    const updatedUser = await persistProfileUpdate();
-    if (!updatedUser) {
+    const saved = await persistProfileAndAuthority();
+    if (!saved) {
       return;
     }
 
@@ -947,8 +1520,10 @@ export default function ComplaintWizardIsland() {
       setSubmittedComplaint(finalized);
       setDraftComplaint(finalized);
       setEvidences(finalized.evidences ?? evidences);
+      invalidatePreview();
       window.history.replaceState(null, "", "/denunciar");
-      setStep(4);
+      setStep(5);
+      await loadHtmlPreview(finalized.id);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         clearStoredAccessToken();
@@ -990,6 +1565,21 @@ export default function ComplaintWizardIsland() {
     }
   };
 
+  const handlePrintPreview = (complaintId: string) => {
+    setStepError(null);
+    const frameWindow = finalPreviewIframeRef.current?.contentWindow;
+    if (frameWindow) {
+      try {
+        frameWindow.focus();
+        frameWindow.print();
+        return;
+      } catch {
+        // Fallback to downloading PDF if sandboxed iframe printing is blocked.
+      }
+    }
+    void handleDownloadPdf(complaintId);
+  };
+
   const handleCopyCode = async (code: string) => {
     try {
       await navigator.clipboard.writeText(code);
@@ -1011,23 +1601,116 @@ export default function ComplaintWizardIsland() {
     setAlreadySubmittedView(null);
     setSelectedMainType(null);
     setSelectedCategoryId(null);
-    setIncidentDateLocal(getCurrentLocalDateTimeInputValue());
+    setIncidentDateLocal(getCurrentLocalDateInputValue());
     setIncidentAddress("");
     setLatitude(null);
     setLongitude(null);
     setMapExpanded(false);
+    setAccusedRows([createEmptyAccusedRow()]);
+    setAccusedRowErrors({});
+    setWitnessRows([createEmptyWitnessRow()]);
+    setWitnessRowErrors({});
+    setTargetAuthority(null);
+    setAnimalDescription("");
     setDescription("");
     setEvidences([]);
     setUploadQueue([]);
-    setPreviewData(null);
+    invalidatePreview();
     setDraftWarning(null);
+    if (currentUser) {
+      hydrateUserFields(currentUser);
+    }
     window.history.replaceState(null, "", "/denunciar");
     goToStep(1);
   };
 
+  const updateAccusedRow = (
+    rowId: string,
+    field: "firstName" | "lastName" | "address",
+    value: string,
+  ) => {
+    setAccusedRows((prev) =>
+      prev.map((row) => (row.id === rowId ? { ...row, [field]: value } : row)),
+    );
+    setAccusedRowErrors((prev) => {
+      const existing = prev[rowId];
+      if (!existing || !existing[field]) {
+        return prev;
+      }
+      const nextRow = { ...existing };
+      delete nextRow[field];
+      const next = { ...prev };
+      if (!nextRow.firstName && !nextRow.lastName && !nextRow.address) {
+        delete next[rowId];
+      } else {
+        next[rowId] = nextRow;
+      }
+      return next;
+    });
+  };
+
+  const handleRemoveAccusedRow = (rowId: string) => {
+    setAccusedRows((prev) => {
+      if (prev.length <= 1) {
+        return [createEmptyAccusedRow()];
+      }
+      return prev.filter((row) => row.id !== rowId);
+    });
+    setAccusedRowErrors((prev) => {
+      if (!prev[rowId]) {
+        return prev;
+      }
+      const next = { ...prev };
+      delete next[rowId];
+      return next;
+    });
+  };
+
+  const updateWitnessRow = (
+    rowId: string,
+    field: "firstName" | "lastName",
+    value: string,
+  ) => {
+    setWitnessRows((prev) =>
+      prev.map((row) => (row.id === rowId ? { ...row, [field]: value } : row)),
+    );
+    setWitnessRowErrors((prev) => {
+      const existing = prev[rowId];
+      if (!existing || !existing[field]) {
+        return prev;
+      }
+      const nextRow = { ...existing };
+      delete nextRow[field];
+      const next = { ...prev };
+      if (!nextRow.firstName && !nextRow.lastName) {
+        delete next[rowId];
+      } else {
+        next[rowId] = nextRow;
+      }
+      return next;
+    });
+  };
+
+  const handleRemoveWitnessRow = (rowId: string) => {
+    setWitnessRows((prev) => {
+      if (prev.length <= 1) {
+        return [createEmptyWitnessRow()];
+      }
+      return prev.filter((row) => row.id !== rowId);
+    });
+    setWitnessRowErrors((prev) => {
+      if (!prev[rowId]) {
+        return prev;
+      }
+      const next = { ...prev };
+      delete next[rowId];
+      return next;
+    });
+  };
+
   if (initializing) {
     return (
-      <div className="mx-auto max-w-4xl rounded-3xl border border-border bg-bg-surface p-8 text-center shadow-xs">
+      <div className="mx-auto max-w-5xl rounded-3xl border border-border bg-bg-surface p-8 text-center shadow-xs">
         <p className="m-0 font-display text-lg font-semibold text-text-primary">
           Preparando asistente ciudadano de denuncia...
         </p>
@@ -1070,9 +1753,11 @@ export default function ComplaintWizardIsland() {
   if (alreadySubmittedView) {
     const statusMeta = COMPLAINT_STATUS_META[alreadySubmittedView.status];
     return (
-      <div className="mx-auto max-w-3xl rounded-3xl border border-border bg-bg-surface p-6 shadow-xs sm:p-8">
+      <div className="mx-auto max-w-5xl space-y-6 rounded-3xl border border-border bg-bg-surface p-6 shadow-xs sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${statusMeta.badgeClass}`}>
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${statusMeta.badgeClass}`}
+          >
             <Lock aria-hidden="true" className="h-3.5 w-3.5" />
             <span>{statusMeta.label}</span>
           </span>
@@ -1083,20 +1768,34 @@ export default function ComplaintWizardIsland() {
           )}
         </div>
 
-        <h1 className="mt-4 font-display text-2xl font-bold text-text-primary">
-          Este Documento de Denuncia ya fue emitido
-        </h1>
-        <p className="mt-2 text-sm leading-relaxed text-text-secondary">
-          El documento es inmutable y conserva su código correlativo junto con su Anexo Fotográfico en PDF.
-        </p>
+        <div>
+          <h1 className="mt-2 mb-0 font-display text-2xl font-bold text-text-primary">
+            Este Documento de Denuncia ya fue emitido
+          </h1>
+          <p className="mt-2 mb-0 text-sm leading-relaxed text-text-secondary">
+            El documento es inmutable y conserva su código correlativo junto con su Anexo Fotográfico en PDF.
+          </p>
+        </div>
 
         {stepError && (
-          <div role="alert" className="mt-4 rounded-xl border border-sos/30 bg-sos-soft px-4 py-3 text-sm text-sos-text">
+          <div
+            role="alert"
+            className="rounded-xl border border-sos/30 bg-sos-soft px-4 py-3 text-sm text-sos-text"
+          >
             {stepError}
           </div>
         )}
 
-        <div className="mt-6 flex flex-wrap gap-3">
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={() => handlePrintPreview(alreadySubmittedView.id)}
+            className="inline-flex min-h-[48px] cursor-pointer items-center gap-2 rounded-xl border border-primary/30 bg-bg-surface px-5 py-2.5 text-sm font-semibold text-primary hover:bg-primary-soft"
+          >
+            <Printer aria-hidden="true" className="h-4 w-4" />
+            <span>Imprimir documento</span>
+          </button>
+
           <button
             type="button"
             disabled={downloadingPdf}
@@ -1104,7 +1803,9 @@ export default function ComplaintWizardIsland() {
             className="inline-flex min-h-[48px] cursor-pointer items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-60"
           >
             <Download aria-hidden="true" className="h-4 w-4" />
-            <span>{downloadingPdf ? "Generando enlace..." : "Descargar Documento de Denuncia (PDF)"}</span>
+            <span>
+              {downloadingPdf ? "Generando enlace..." : "Descargar Documento de Denuncia (PDF)"}
+            </span>
           </button>
 
           <a
@@ -1114,17 +1815,38 @@ export default function ComplaintWizardIsland() {
             Ir a Mis Denuncias
           </a>
         </div>
+
+        <FilingAddressCard authority={alreadySubmittedView.target_authority} />
+
+        <div>
+          <h2 className="mb-2 font-display text-sm font-bold text-text-primary">
+            Vista Previa del Documento Emitido
+          </h2>
+          {loadingPreview ? (
+            <div className="flex min-h-[300px] items-center justify-center rounded-2xl border border-border bg-bg-canvas p-6 text-sm text-text-secondary">
+              Cargando vista previa del documento emitido...
+            </div>
+          ) : previewData ? (
+            <iframe
+              ref={finalPreviewIframeRef}
+              title="Vista previa del Documento de Denuncia emitido"
+              srcDoc={previewData.html_preview}
+              sandbox="allow-same-origin allow-modals"
+              className="h-[480px] w-full rounded-2xl border border-border bg-white shadow-inner sm:h-[560px]"
+            />
+          ) : null}
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-5xl space-y-6">
       <div className="rounded-3xl border border-border bg-bg-surface p-4 shadow-xs sm:p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="m-0 text-xs font-semibold uppercase tracking-wide text-primary">
-              Ruta guiada en 4 pasos · Sucre, Bolivia
+              Ruta guiada en 5 pasos · Sucre, Bolivia
             </p>
             <h1 className="mt-0.5 mb-0 font-display text-xl font-bold text-text-primary sm:text-2xl">
               Asistente para Documento de Denuncia
@@ -1137,18 +1859,19 @@ export default function ComplaintWizardIsland() {
         </div>
 
         <nav aria-label="Progreso del asistente" className="mt-4">
-          <ol className="m-0 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-4">
+          <ol className="m-0 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-3 lg:grid-cols-5">
             {STEP_LABELS.map((label, idx) => {
               const stepNum = idx + 1;
               const isCurrent = stepNum === step;
-              const isDone = stepNum < step || step === 4;
+              const isDone = stepNum < step || step === 5;
               const canJump =
-                step < 4 &&
-                ((stepNum === 1) ||
+                step < 5 &&
+                !savingDraft &&
+                !savingProfile &&
+                (stepNum === 1 ||
                   (stepNum === 2 && Boolean(selectedCategoryId)) ||
-                  (stepNum === 3 &&
-                    Boolean(draftComplaint) &&
-                    evidences.length >= MIN_PHOTOS_PER_COMPLAINT));
+                  (stepNum === 3 && Boolean(draftComplaint)) ||
+                  (stepNum === 4 && Boolean(draftComplaint)));
 
               return (
                 <li key={label} className="min-w-0">
@@ -1158,11 +1881,11 @@ export default function ComplaintWizardIsland() {
                     aria-current={isCurrent ? "step" : undefined}
                     onClick={() => {
                       if (canJump && stepNum !== step) {
-                        goToStep(stepNum);
+                        void handleStepperJump(stepNum);
                       }
                     }}
                     className={[
-                      "flex min-h-[42px] w-full items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-semibold transition-colors",
+                      "flex min-h-[42px] w-full items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-xs font-semibold transition-colors",
                       isCurrent
                         ? "border-primary bg-primary text-white shadow-xs"
                         : isDone
@@ -1202,183 +1925,250 @@ export default function ComplaintWizardIsland() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-        <div className="min-w-0 space-y-5 lg:col-span-7 xl:col-span-8">
-          {stepError && (
-            <div
-              ref={stepErrorRef}
-              tabIndex={-1}
-              role="alert"
-              className="flex items-start gap-2.5 rounded-2xl border border-sos/35 bg-sos-soft p-4 text-sm text-sos-text"
-            >
-              <AlertTriangle aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0" />
-              <p className="m-0 font-medium leading-relaxed">{stepError}</p>
-            </div>
-          )}
+      <div className="space-y-5">
+        {stepError && (
+          <div
+            ref={stepErrorRef}
+            tabIndex={-1}
+            role="alert"
+            className="flex items-start gap-2.5 rounded-2xl border border-sos/35 bg-sos-soft p-4 text-sm text-sos-text"
+          >
+            <AlertTriangle aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0" />
+            <p className="m-0 font-medium leading-relaxed">{stepError}</p>
+          </div>
+        )}
 
-          {stepStatusMessage && !stepError && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="flex items-start gap-2.5 rounded-2xl border border-secondary/30 bg-secondary-soft p-4 text-sm text-secondary-text"
-            >
-              <CheckCircle2 aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0" />
-              <p className="m-0 font-medium leading-relaxed">{stepStatusMessage}</p>
-            </div>
-          )}
+        {stepStatusMessage && !stepError && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-start gap-2.5 rounded-2xl border border-secondary/30 bg-secondary-soft p-4 text-sm text-secondary-text"
+          >
+            <CheckCircle2 aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0" />
+            <p className="m-0 font-medium leading-relaxed">{stepStatusMessage}</p>
+          </div>
+        )}
 
-          {step === 1 && (
-            <section className="rounded-3xl border border-border bg-bg-surface p-5 shadow-xs sm:p-7">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2
-                  ref={stepHeadingRef}
-                  tabIndex={-1}
-                  className="m-0 font-display text-xl font-bold text-text-primary focus:outline-none sm:text-2xl"
-                >
-                  1. Tipifica el caso y su sustento legal
-                </h2>
-                <span className="rounded-full bg-primary-soft px-3 py-1 text-xs font-semibold text-primary">
-                  Código Penal · Ley N.º 700
+        {step === 1 && (
+          <section className="rounded-3xl border border-border bg-bg-surface p-5 shadow-xs sm:p-7">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2
+                ref={stepHeadingRef}
+                tabIndex={-1}
+                className="m-0 font-display text-xl font-bold text-text-primary focus:outline-none sm:text-2xl"
+              >
+                1. Tipifica el caso y su sustento legal
+              </h2>
+              <span className="rounded-full bg-primary-soft px-3 py-1 text-xs font-semibold text-primary">
+                Código Penal · Ley N.º 700
+              </span>
+            </div>
+
+            <details className="mt-3 rounded-2xl border border-border bg-bg-canvas px-4 py-3">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-semibold text-text-primary">
+                <span className="inline-flex items-center gap-2">
+                  <Info aria-hidden="true" className="h-4 w-4 text-primary" />
+                  <span>¿Cómo funciona este asistente ciudadano?</span>
                 </span>
+                <ChevronDown aria-hidden="true" className="h-4 w-4 text-text-secondary" />
+              </summary>
+              <p className="mt-2.5 mb-0 text-xs leading-relaxed text-text-secondary">
+                Generarás un <strong>Documento de Denuncia</strong> en PDF con base legal automática, testigos opcionales y un{" "}
+                <strong>Anexo Fotográfico</strong> opcional (hasta 3 fotos) listo para presentar ante{" "}
+                <strong>Fiscalía</strong> o <strong>FELCDA</strong>.
+              </p>
+            </details>
+
+            <fieldset className="mt-6 border-0 p-0">
+              <legend className="text-sm font-semibold text-text-primary">
+                Paso A: Selecciona el tipo principal de hecho
+              </legend>
+
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {(["MALTRATO", "BIOCIDIO"] as const).map((typeKey) => {
+                  const meta = OFFENSE_MAIN_TYPE_META[typeKey];
+                  const selected = selectedMainType === typeKey;
+                  return (
+                    <button
+                      key={typeKey}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => {
+                        setSelectedMainType(typeKey);
+                        if (selectedCategory && selectedCategory.main_type !== typeKey) {
+                          setSelectedCategoryId(null);
+                        }
+                        setStepError(null);
+                      }}
+                      className={[
+                        "flex min-h-[104px] cursor-pointer flex-col justify-between rounded-2xl border-2 p-4 text-left transition-all",
+                        selected
+                          ? typeKey === "BIOCIDIO"
+                            ? "border-sos bg-sos-soft/70 shadow-xs"
+                            : "border-primary bg-primary-soft/70 shadow-xs"
+                          : "border-border bg-bg-canvas hover:border-primary/40 hover:bg-bg-surface",
+                      ].join(" ")}
+                    >
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <span className="font-display text-base font-bold text-text-primary">
+                          {meta.label}
+                        </span>
+                        <span
+                          className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${meta.badgeClass}`}
+                        >
+                          {typeKey === "BIOCIDIO" ? "Art. 350 ter" : "Art. 350 bis"}
+                        </span>
+                      </div>
+                      <p className="mt-2 mb-0 text-xs leading-relaxed text-text-secondary">
+                        {meta.summary}
+                      </p>
+                    </button>
+                  );
+                })}
               </div>
+            </fieldset>
 
-              <details className="mt-3 rounded-2xl border border-border bg-bg-canvas px-4 py-3">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-semibold text-text-primary">
-                  <span className="inline-flex items-center gap-2">
-                    <Info aria-hidden="true" className="h-4 w-4 text-primary" />
-                    <span>¿Cómo funciona este asistente ciudadano?</span>
-                  </span>
-                  <ChevronDown aria-hidden="true" className="h-4 w-4 text-text-secondary" />
-                </summary>
-                <p className="mt-2.5 mb-0 text-xs leading-relaxed text-text-secondary">
-                  Generarás un <strong>Documento de Denuncia</strong> en PDF con base legal automática y un{" "}
-                  <strong>Anexo Fotográfico</strong> (de 1 a 3 fotos) listo para presentar ante Fiscalía,
-                  POFOMA o CEMZOO.
-                </p>
-              </details>
-
+            {selectedMainType && (
               <fieldset className="mt-6 border-0 p-0">
                 <legend className="text-sm font-semibold text-text-primary">
-                  Paso A: Selecciona el tipo principal de hecho
+                  Paso B: Elige la modalidad específica ({filteredCategories.length} opciones)
                 </legend>
 
-                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {(["MALTRATO", "BIOCIDIO"] as const).map((typeKey) => {
-                    const meta = OFFENSE_MAIN_TYPE_META[typeKey];
-                    const selected = selectedMainType === typeKey;
+                <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {filteredCategories.map((cat) => {
+                    const active = selectedCategoryId === cat.id;
                     return (
                       <button
-                        key={typeKey}
+                        key={cat.id}
                         type="button"
-                        aria-pressed={selected}
+                        aria-pressed={active}
                         onClick={() => {
-                          setSelectedMainType(typeKey);
-                          if (selectedCategory && selectedCategory.main_type !== typeKey) {
-                            setSelectedCategoryId(null);
-                          }
+                          setSelectedCategoryId(cat.id);
                           setStepError(null);
                         }}
                         className={[
-                          "flex min-h-[104px] cursor-pointer flex-col justify-between rounded-2xl border-2 p-4 text-left transition-all",
-                          selected
-                            ? typeKey === "BIOCIDIO"
-                              ? "border-sos bg-sos-soft/70 shadow-xs"
-                              : "border-primary bg-primary-soft/70 shadow-xs"
-                            : "border-border bg-bg-canvas hover:border-primary/40 hover:bg-bg-surface",
+                          "flex min-h-[54px] cursor-pointer items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-xs font-semibold transition-colors sm:text-sm",
+                          active
+                            ? "border-primary bg-primary text-white shadow-xs"
+                            : "border-border bg-bg-surface text-text-primary hover:bg-primary-soft/60",
                         ].join(" ")}
                       >
-                        <div className="flex w-full items-center justify-between gap-2">
-                          <span className="font-display text-base font-bold text-text-primary">
-                            {meta.label}
-                          </span>
-                          <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${meta.badgeClass}`}>
-                            {typeKey === "BIOCIDIO" ? "Art. 350 ter" : "Art. 350 bis"}
-                          </span>
-                        </div>
-                        <p className="mt-2 mb-0 text-xs leading-relaxed text-text-secondary">
-                          {meta.summary}
-                        </p>
+                        <span className="leading-snug">{cat.subtype_name}</span>
+                        {active && <Check aria-hidden="true" className="h-4 w-4 shrink-0" />}
                       </button>
                     );
                   })}
                 </div>
               </fieldset>
+            )}
 
-              {selectedMainType && (
-                <fieldset className="mt-6 border-0 p-0">
-                  <legend className="text-sm font-semibold text-text-primary">
-                    Paso B: Elige la modalidad específica ({filteredCategories.length} opciones)
-                  </legend>
-
-                  <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    {filteredCategories.map((cat) => {
-                      const active = selectedCategoryId === cat.id;
-                      return (
-                        <button
-                          key={cat.id}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => {
-                            setSelectedCategoryId(cat.id);
-                            setStepError(null);
-                          }}
-                          className={[
-                            "flex min-h-[54px] cursor-pointer items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-xs font-semibold transition-colors sm:text-sm",
-                            active
-                              ? "border-primary bg-primary text-white shadow-xs"
-                              : "border-border bg-bg-surface text-text-primary hover:bg-primary-soft/60",
-                          ].join(" ")}
-                        >
-                          <span className="leading-snug">{cat.subtype_name}</span>
-                          {active && <Check aria-hidden="true" className="h-4 w-4 shrink-0" />}
-                        </button>
-                      );
-                    })}
+            <div
+              aria-live="polite"
+              className="mt-6 rounded-2xl border border-border bg-bg-canvas p-4 sm:p-5"
+            >
+              {selectedCategory && selectedSheet ? (
+                <div className="space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+                    <div className="flex items-center gap-2">
+                      <Scale
+                        aria-hidden="true"
+                        className={`h-4 w-4 shrink-0 ${
+                          selectedSheet.mainType === "BIOCIDIO" ? "text-sos" : "text-primary"
+                        }`}
+                      />
+                      <h3 className="m-0 font-display text-base font-bold text-text-primary">
+                        {selectedSheet.title}
+                      </h3>
+                    </div>
+                    <span
+                      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                        OFFENSE_MAIN_TYPE_META[selectedSheet.mainType].badgeClass
+                      }`}
+                    >
+                      {selectedSheet.mainType === "BIOCIDIO" ? "Ficha de Biocidio" : "Ficha de Maltrato"}
+                    </span>
                   </div>
-                </fieldset>
-              )}
 
-              {selectedCategory && (
-                <div className="mt-6 rounded-2xl border border-primary/25 bg-primary-soft/50 p-4">
-                  <div className="flex items-start gap-2.5">
-                    <Scale aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
-                    <div className="min-w-0">
-                      <p className="m-0 text-xs font-bold uppercase tracking-wide text-primary">
-                        Fundamento Jurídico Automático
-                      </p>
-                      <p className="mt-1 mb-0 text-xs leading-relaxed text-text-primary sm:text-sm">
-                        {selectedCategory.legal_basis}
-                      </p>
+                  <p className="m-0 text-xs leading-relaxed text-text-primary sm:text-[13px]">
+                    {selectedSheet.definition}
+                  </p>
 
-                      <details className="mt-2.5">
-                        <summary className="cursor-pointer text-xs font-semibold text-primary">
-                          Ver autoridades competentes receptoras
-                        </summary>
-                        <ul className="mt-2 mb-0 list-disc space-y-1 pl-4 text-xs text-text-secondary">
-                          {RECEIVER_INSTITUTIONS.map((inst) => (
-                            <li key={inst}>{inst}</li>
-                          ))}
-                        </ul>
-                      </details>
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    <div
+                      className={`rounded-2xl border p-3.5 ${
+                        selectedSheet.mainType === "BIOCIDIO"
+                          ? "border-sos/20 bg-sos-soft/45"
+                          : "border-primary/20 bg-primary-soft/50"
+                      }`}
+                    >
+                      <h4
+                        className={`m-0 font-display text-xs font-bold uppercase tracking-wide ${
+                          selectedSheet.mainType === "BIOCIDIO" ? "text-sos-text" : "text-primary"
+                        }`}
+                      >
+                        ¿Cómo podría constituir un delito?
+                      </h4>
+                      <p className="mt-1.5 mb-0 text-xs leading-relaxed text-text-primary">
+                        {selectedSheet.crimeAnalysis}
+                      </p>
+                    </div>
+
+                    <div className="rounded-2xl border border-border bg-bg-surface p-3.5">
+                      <h4 className="m-0 font-display text-xs font-bold uppercase tracking-wide text-text-secondary">
+                        Ejemplo hipotético
+                      </h4>
+                      <p className="mt-1.5 mb-0 text-xs leading-relaxed text-text-secondary">
+                        {selectedSheet.hypotheticalExample}
+                      </p>
                     </div>
                   </div>
                 </div>
+              ) : selectedMainType ? (
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2 text-primary">
+                    <Scale aria-hidden="true" className="h-4 w-4 shrink-0" />
+                    <h3 className="m-0 font-display text-sm font-bold text-text-primary">
+                      {OFFENSE_MAIN_TYPE_META[selectedMainType].label} ·{" "}
+                      <span className="font-semibold text-primary">
+                        {OFFENSE_MAIN_TYPE_META[selectedMainType].article}
+                      </span>
+                    </h3>
+                  </div>
+                  <p className="m-0 text-xs leading-relaxed text-text-secondary">
+                    Elige una modalidad del Paso B para ver su ficha completa: definición, cuándo
+                    podría constituir delito y un ejemplo hipotético.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2 text-primary">
+                    <Scale aria-hidden="true" className="h-4 w-4 shrink-0" />
+                    <h3 className="m-0 font-display text-sm font-bold text-text-primary">
+                      Ficha de Maltrato o Biocidio
+                    </h3>
+                  </div>
+                  <p className="m-0 text-xs leading-relaxed text-text-secondary">
+                    Selecciona el tipo principal en el Paso A y luego la modalidad específica en el
+                    Paso B para consultar su descripción, encuadre penal y ejemplo hipotético.
+                  </p>
+                </div>
               )}
+            </div>
 
-              <div className="mt-7 flex flex-wrap justify-end gap-3 border-t border-border pt-5">
-                <button
-                  type="button"
-                  onClick={handleContinueFromStep1}
-                  className="inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-primary-hover sm:w-auto"
-                >
-                  <span>Continuar a Hechos y Fotos</span>
-                  <ArrowRight aria-hidden="true" className="h-4 w-4" />
-                </button>
-              </div>
-            </section>
-          )}
+            <div className="mt-7 flex flex-wrap justify-end gap-3 border-t border-border pt-5">
+              <button
+                type="button"
+                onClick={handleContinueFromStep1}
+                className="inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-primary-hover sm:w-auto"
+              >
+                <span>Continuar a Hechos</span>
+                <ArrowRight aria-hidden="true" className="h-4 w-4" />
+              </button>
+            </div>
+          </section>
+        )}
 
-          {step === 2 && (
+        {step === 2 && (
             <section className="rounded-3xl border border-border bg-bg-surface p-5 shadow-xs sm:p-7">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2
@@ -1386,11 +2176,13 @@ export default function ComplaintWizardIsland() {
                   tabIndex={-1}
                   className="m-0 font-display text-xl font-bold text-text-primary focus:outline-none sm:text-2xl"
                 >
-                  2. Hechos, Ubicación y Fotografías
+                  2. Hechos, Ubicación y Denunciado(s)
                 </h2>
-                <span className="tabular-nums rounded-full bg-secondary-soft px-3 py-1 text-xs font-bold text-secondary-text">
-                  {evidences.length}/{MAX_PHOTOS_PER_COMPLAINT} fotos
-                </span>
+                {selectedCategory && (
+                  <span className="rounded-full bg-primary-soft px-3 py-1 text-xs font-semibold text-primary">
+                    {selectedCategory.subtype_name}
+                  </span>
+                )}
               </div>
 
               <div className="mt-5 space-y-5">
@@ -1398,33 +2190,40 @@ export default function ComplaintWizardIsland() {
                   <div>
                     <div className="mb-1.5 flex items-center justify-between gap-2">
                       <label htmlFor="wizard-incident-date" className="text-xs font-semibold text-text-primary">
-                        Fecha y hora aproximada *
+                        Fecha aproximada del hecho *
                       </label>
                       <button
                         type="button"
                         onClick={() => {
-                          setIncidentDateLocal(getCurrentLocalDateTimeInputValue());
+                          setIncidentDateLocal(getCurrentLocalDateInputValue());
                           clearFieldError("incidentDateLocal");
                         }}
                         className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-semibold text-primary underline"
                       >
-                        Usar fecha actual
+                        Usar fecha de hoy
                       </button>
                     </div>
                     <input
                       ref={incidentDateInputRef}
                       id="wizard-incident-date"
-                      type="datetime-local"
+                      type="date"
+                      max={getCurrentLocalDateInputValue()}
                       value={incidentDateLocal}
                       onChange={(e) => {
                         setIncidentDateLocal(e.target.value);
                         clearFieldError("incidentDateLocal");
                       }}
-                      aria-invalid={fieldErrors.incidentDateLocal ? "true" : undefined}
-                      className="w-full rounded-xl border border-border bg-bg-surface px-3.5 py-2.5 text-sm text-text-primary"
+                      aria-invalid={fieldErrors.incidentDateLocal ? "true" : "false"}
+                      aria-describedby={
+                        fieldErrors.incidentDateLocal ? "wizard-incident-date-error" : undefined
+                      }
+                      className="min-h-[48px] w-full rounded-xl border border-border bg-bg-surface px-3.5 py-2.5 text-base text-text-primary sm:text-sm"
                     />
                     {fieldErrors.incidentDateLocal && (
-                      <p className="mt-1 mb-0 text-xs font-medium text-sos-text">
+                      <p
+                        id="wizard-incident-date-error"
+                        className="mt-1 mb-0 text-xs font-medium text-sos-text"
+                      >
                         {fieldErrors.incidentDateLocal}
                       </p>
                     )}
@@ -1442,17 +2241,24 @@ export default function ComplaintWizardIsland() {
                       id="wizard-incident-address"
                       type="text"
                       maxLength={255}
+                      enterKeyHint="next"
                       value={incidentAddress}
                       onChange={(e) => {
                         setIncidentAddress(e.target.value);
                         clearFieldError("incidentAddress");
                       }}
                       placeholder="Ej. Calle Loa N.º 420, frente al mercado"
-                      aria-invalid={fieldErrors.incidentAddress ? "true" : undefined}
-                      className="w-full rounded-xl border border-border bg-bg-surface px-3.5 py-2.5 text-sm text-text-primary placeholder:text-text-muted"
+                      aria-invalid={fieldErrors.incidentAddress ? "true" : "false"}
+                      aria-describedby={
+                        fieldErrors.incidentAddress ? "wizard-incident-address-error" : undefined
+                      }
+                      className="min-h-[48px] w-full rounded-xl border border-border bg-bg-surface px-3.5 py-2.5 text-base text-text-primary placeholder:text-text-muted sm:text-sm"
                     />
                     {fieldErrors.incidentAddress && (
-                      <p className="mt-1 mb-0 text-xs font-medium text-sos-text">
+                      <p
+                        id="wizard-incident-address-error"
+                        className="mt-1 mb-0 text-xs font-medium text-sos-text"
+                      >
                         {fieldErrors.incidentAddress}
                       </p>
                     )}
@@ -1479,7 +2285,7 @@ export default function ComplaintWizardIsland() {
                       type="button"
                       aria-expanded={mapExpanded}
                       onClick={() => setMapExpanded((prev) => !prev)}
-                      className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-bg-surface px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary-soft"
+                      className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-bg-surface px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary-soft"
                     >
                       <span>{mapExpanded ? "Ocultar mapa" : "Abrir mapa GPS"}</span>
                       <ChevronDown
@@ -1503,13 +2309,153 @@ export default function ComplaintWizardIsland() {
                   )}
                 </div>
 
+                <fieldset className="rounded-2xl border border-border bg-bg-canvas p-4 sm:p-5">
+                  <legend className="px-1 font-display text-sm font-bold text-text-primary">
+                    Denunciado(s) (Opcional)
+                  </legend>
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <p className="m-0 text-xs leading-relaxed text-text-secondary">
+                      Agrega los datos de uno o varios presuntos autores. Si desconoces su identidad, deja los campos vacíos y se registrará como{" "}
+                      <strong>“Autor o autores”</strong>.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={accusedRows.length >= MAX_PARTY_ROWS}
+                      onClick={() => setAccusedRows((prev) => [...prev, createEmptyAccusedRow()])}
+                      className="inline-flex min-h-[40px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-primary/30 bg-bg-surface px-3.5 py-2 text-xs font-semibold text-primary hover:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <Plus aria-hidden="true" className="h-4 w-4" />
+                      <span>Agregar denunciado</span>
+                    </button>
+                  </div>
+
+                  <div className="mt-4 space-y-3">
+                    {accusedRows.map((row, idx) => {
+                      const rowErr = accusedRowErrors[row.id];
+                      const firstId = `accused-first-${row.id}`;
+                      const lastId = `accused-last-${row.id}`;
+                      const addrId = `accused-addr-${row.id}`;
+                      return (
+                        <div
+                          key={row.id}
+                          className="rounded-2xl border border-border bg-bg-surface p-3.5 shadow-2xs"
+                        >
+                          <div className="mb-2.5 flex items-center justify-between gap-2">
+                            <span className="tabular-nums text-xs font-bold text-text-secondary">
+                              Denunciado #{idx + 1}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Quitar denunciado ${idx + 1}`}
+                              onClick={() => handleRemoveAccusedRow(row.id)}
+                              className="inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-lg border border-border bg-bg-canvas px-2.5 py-1 text-[11px] font-semibold text-text-secondary hover:border-sos/40 hover:bg-sos-soft hover:text-sos-text"
+                            >
+                              <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                              <span>{accusedRows.length > 1 ? "Quitar" : "Limpiar"}</span>
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                            <div>
+                              <label
+                                htmlFor={firstId}
+                                className="mb-1 block text-xs font-semibold text-text-primary"
+                              >
+                                Nombre(s)
+                              </label>
+                              <input
+                                ref={(el) => {
+                                  accusedFirstNameRefs.current[row.id] = el;
+                                }}
+                                id={firstId}
+                                type="text"
+                                maxLength={100}
+                                value={row.firstName}
+                                onChange={(e) => updateAccusedRow(row.id, "firstName", e.target.value)}
+                                placeholder="Ej. Juan Carlos o descripción"
+                                aria-invalid={rowErr?.firstName ? "true" : "false"}
+                                aria-describedby={rowErr?.firstName ? `${firstId}-error` : undefined}
+                                className="min-h-[44px] w-full rounded-xl border border-border bg-bg-surface px-3 py-2 text-base text-text-primary placeholder:text-text-muted sm:text-sm"
+                              />
+                              {rowErr?.firstName && (
+                                <p
+                                  id={`${firstId}-error`}
+                                  className="mt-1 mb-0 text-xs font-medium text-sos-text"
+                                >
+                                  {rowErr.firstName}
+                                </p>
+                              )}
+                            </div>
+
+                            <div>
+                              <label
+                                htmlFor={lastId}
+                                className="mb-1 block text-xs font-semibold text-text-primary"
+                              >
+                                Apellido(s)
+                              </label>
+                              <input
+                                id={lastId}
+                                type="text"
+                                maxLength={100}
+                                value={row.lastName}
+                                onChange={(e) => updateAccusedRow(row.id, "lastName", e.target.value)}
+                                placeholder="Opcional"
+                                aria-invalid={rowErr?.lastName ? "true" : "false"}
+                                aria-describedby={rowErr?.lastName ? `${lastId}-error` : undefined}
+                                className="min-h-[44px] w-full rounded-xl border border-border bg-bg-surface px-3 py-2 text-base text-text-primary placeholder:text-text-muted sm:text-sm"
+                              />
+                              {rowErr?.lastName && (
+                                <p
+                                  id={`${lastId}-error`}
+                                  className="mt-1 mb-0 text-xs font-medium text-sos-text"
+                                >
+                                  {rowErr.lastName}
+                                </p>
+                              )}
+                            </div>
+
+                            <div>
+                              <label
+                                htmlFor={addrId}
+                                className="mb-1 block text-xs font-semibold text-text-primary"
+                              >
+                                Domicilio
+                              </label>
+                              <input
+                                id={addrId}
+                                type="text"
+                                maxLength={255}
+                                value={row.address}
+                                onChange={(e) => updateAccusedRow(row.id, "address", e.target.value)}
+                                placeholder="Opcional (para notificación)"
+                                aria-invalid={rowErr?.address ? "true" : "false"}
+                                aria-describedby={rowErr?.address ? `${addrId}-error` : undefined}
+                                className="min-h-[44px] w-full rounded-xl border border-border bg-bg-surface px-3 py-2 text-base text-text-primary placeholder:text-text-muted sm:text-sm"
+                              />
+                              {rowErr?.address && (
+                                <p
+                                  id={`${addrId}-error`}
+                                  className="mt-1 mb-0 text-xs font-medium text-sos-text"
+                                >
+                                  {rowErr.address}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+
                 <div>
                   <div className="mb-1.5 flex items-center justify-between gap-2">
                     <label
                       htmlFor="wizard-description"
                       className="text-xs font-semibold text-text-primary"
                     >
-                      Relato objetivo de los hechos *
+                      Relato de los hechos *
                     </label>
                     <span className="tabular-nums text-[11px] text-text-secondary">
                       {description.trim().length}/5000
@@ -1526,15 +2472,229 @@ export default function ComplaintWizardIsland() {
                       clearFieldError("description");
                     }}
                     placeholder="Describe qué ocurrió, cuántos animales están afectados, situación actual de riesgo y cualquier detalle verificable."
-                    aria-invalid={fieldErrors.description ? "true" : undefined}
-                    className="w-full rounded-xl border border-border bg-bg-surface px-3.5 py-2.5 text-sm leading-relaxed text-text-primary placeholder:text-text-muted"
+                    aria-invalid={fieldErrors.description ? "true" : "false"}
+                    aria-describedby={
+                      fieldErrors.description ? "wizard-description-error" : undefined
+                    }
+                    className="w-full rounded-xl border border-border bg-bg-surface px-3.5 py-2.5 text-base leading-relaxed text-text-primary placeholder:text-text-muted sm:text-sm"
                   />
                   {fieldErrors.description && (
-                    <p className="mt-1 mb-0 text-xs font-medium text-sos-text">
+                    <p
+                      id="wizard-description-error"
+                      className="mt-1 mb-0 text-xs font-medium text-sos-text"
+                    >
                       {fieldErrors.description}
                     </p>
                   )}
                 </div>
+
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="wizard-animal-description"
+                      className="text-xs font-semibold text-text-primary"
+                    >
+                      Descripción del animal o animales afectados *
+                    </label>
+                    <span className="tabular-nums text-[11px] text-text-secondary">
+                      {animalDescription.trim().length}/1000
+                    </span>
+                  </div>
+                  <textarea
+                    ref={animalDescriptionInputRef}
+                    id="wizard-animal-description"
+                    rows={3}
+                    maxLength={1000}
+                    required
+                    value={animalDescription}
+                    onChange={(event) => {
+                      setAnimalDescription(event.target.value);
+                      clearFieldError("animalDescription");
+                    }}
+                    placeholder="Ej. Perro mestizo mediano color café, con collar rojo y herida visible en la pata derecha (mín. 15 caracteres)..."
+                    aria-invalid={fieldErrors.animalDescription ? "true" : "false"}
+                    aria-describedby={
+                      fieldErrors.animalDescription ? "wizard-animal-description-error" : undefined
+                    }
+                    className="w-full rounded-xl border border-border bg-bg-surface px-3.5 py-2.5 text-base leading-relaxed text-text-primary placeholder:text-text-muted sm:text-sm"
+                  />
+                  {fieldErrors.animalDescription && (
+                    <p
+                      id="wizard-animal-description-error"
+                      className="mt-1 mb-0 text-xs font-medium text-sos-text"
+                    >
+                      {fieldErrors.animalDescription}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="mt-7 flex flex-col-reverse gap-3 border-t border-border pt-5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-wrap gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => goToStep(1)}
+                    className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-bg-surface px-4 py-2 text-sm font-semibold text-text-primary hover:bg-bg-canvas"
+                  >
+                    <ArrowLeft aria-hidden="true" className="h-4 w-4" />
+                    <span>Atrás</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={savingDraft}
+                    onClick={handleSaveDraftFactsClick}
+                    className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-bg-canvas px-4 py-2 text-sm font-semibold text-text-primary hover:bg-primary-soft hover:text-primary disabled:opacity-60"
+                  >
+                    <Save aria-hidden="true" className="h-4 w-4" />
+                    <span>{savingDraft ? "Guardando..." : "Guardar borrador"}</span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={savingDraft}
+                  onClick={handleContinueToStep3}
+                  className="inline-flex min-h-[48px] cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-60"
+                >
+                  <span>Continuar a Pruebas</span>
+                  <ArrowRight aria-hidden="true" className="h-4 w-4" />
+                </button>
+              </div>
+            </section>
+          )}
+
+          {step === 3 && (
+            <section className="rounded-3xl border border-border bg-bg-surface p-5 shadow-xs sm:p-7">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2
+                  ref={stepHeadingRef}
+                  tabIndex={-1}
+                  className="m-0 font-display text-xl font-bold text-text-primary focus:outline-none sm:text-2xl"
+                >
+                  3. Pruebas: Testigos y Anexo Fotográfico
+                </h2>
+                <span className="tabular-nums rounded-full bg-secondary-soft px-3 py-1 text-xs font-bold text-secondary-text">
+                  {evidences.length}/{MAX_PHOTOS_PER_COMPLAINT} fotos
+                </span>
+              </div>
+
+              <div className="mt-5 space-y-6">
+                <fieldset className="rounded-2xl border border-border bg-bg-canvas p-4 sm:p-5">
+                  <legend className="px-1 font-display text-sm font-bold text-text-primary">
+                    Testigos (Opcional)
+                  </legend>
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-start gap-2">
+                      <Users aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                      <p className="m-0 text-xs leading-relaxed text-text-secondary">
+                        Si hubo personas que presenciaron el hecho, registra sus nombres y apellidos. Si no hay testigos, deja la fila vacía.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={witnessRows.length >= MAX_PARTY_ROWS}
+                      onClick={() => setWitnessRows((prev) => [...prev, createEmptyWitnessRow()])}
+                      className="inline-flex min-h-[40px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-primary/30 bg-bg-surface px-3.5 py-2 text-xs font-semibold text-primary hover:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <Plus aria-hidden="true" className="h-4 w-4" />
+                      <span>Agregar testigo</span>
+                    </button>
+                  </div>
+
+                  <div className="mt-4 space-y-3">
+                    {witnessRows.map((row, idx) => {
+                      const rowErr = witnessRowErrors[row.id];
+                      const firstId = `witness-first-${row.id}`;
+                      const lastId = `witness-last-${row.id}`;
+                      return (
+                        <div
+                          key={row.id}
+                          className="rounded-2xl border border-border bg-bg-surface p-3.5 shadow-2xs"
+                        >
+                          <div className="mb-2.5 flex items-center justify-between gap-2">
+                            <span className="tabular-nums text-xs font-bold text-text-secondary">
+                              Testigo #{idx + 1}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Quitar testigo ${idx + 1}`}
+                              onClick={() => handleRemoveWitnessRow(row.id)}
+                              className="inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-lg border border-border bg-bg-canvas px-2.5 py-1 text-[11px] font-semibold text-text-secondary hover:border-sos/40 hover:bg-sos-soft hover:text-sos-text"
+                            >
+                              <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                              <span>{witnessRows.length > 1 ? "Quitar" : "Limpiar"}</span>
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div>
+                              <label
+                                htmlFor={firstId}
+                                className="mb-1 block text-xs font-semibold text-text-primary"
+                              >
+                                Nombre(s)
+                              </label>
+                              <input
+                                ref={(el) => {
+                                  witnessInputRefs.current[`${row.id}:first`] = el;
+                                }}
+                                id={firstId}
+                                type="text"
+                                maxLength={100}
+                                value={row.firstName}
+                                onChange={(e) => updateWitnessRow(row.id, "firstName", e.target.value)}
+                                placeholder="Ej. Lucía"
+                                aria-invalid={rowErr?.firstName ? "true" : "false"}
+                                aria-describedby={rowErr?.firstName ? `${firstId}-error` : undefined}
+                                className="min-h-[44px] w-full rounded-xl border border-border bg-bg-surface px-3 py-2 text-base text-text-primary placeholder:text-text-muted sm:text-sm"
+                              />
+                              {rowErr?.firstName && (
+                                <p
+                                  id={`${firstId}-error`}
+                                  className="mt-1 mb-0 text-xs font-medium text-sos-text"
+                                >
+                                  {rowErr.firstName}
+                                </p>
+                              )}
+                            </div>
+
+                            <div>
+                              <label
+                                htmlFor={lastId}
+                                className="mb-1 block text-xs font-semibold text-text-primary"
+                              >
+                                Apellido(s)
+                              </label>
+                              <input
+                                ref={(el) => {
+                                  witnessInputRefs.current[`${row.id}:last`] = el;
+                                }}
+                                id={lastId}
+                                type="text"
+                                maxLength={100}
+                                value={row.lastName}
+                                onChange={(e) => updateWitnessRow(row.id, "lastName", e.target.value)}
+                                placeholder="Ej. Vargas Méndez"
+                                aria-invalid={rowErr?.lastName ? "true" : "false"}
+                                aria-describedby={rowErr?.lastName ? `${lastId}-error` : undefined}
+                                className="min-h-[44px] w-full rounded-xl border border-border bg-bg-surface px-3 py-2 text-base text-text-primary placeholder:text-text-muted sm:text-sm"
+                              />
+                              {rowErr?.lastName && (
+                                <p
+                                  id={`${lastId}-error`}
+                                  className="mt-1 mb-0 text-xs font-medium text-sos-text"
+                                >
+                                  {rowErr.lastName}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </fieldset>
 
                 <div className="rounded-2xl border border-border bg-bg-canvas p-4 sm:p-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1542,7 +2702,7 @@ export default function ComplaintWizardIsland() {
                       <div className="flex items-center gap-2">
                         <Camera aria-hidden="true" className="h-4 w-4 text-primary" />
                         <h3 className="m-0 font-display text-sm font-bold text-text-primary">
-                          Anexo Fotográfico ({MIN_PHOTOS_PER_COMPLAINT} a {MAX_PHOTOS_PER_COMPLAINT} fotografías) *
+                          Anexo Fotográfico (Opcional, hasta {MAX_PHOTOS_PER_COMPLAINT} fotografías)
                         </h3>
                       </div>
                       <p className="mt-1 mb-0 text-xs leading-relaxed text-text-secondary">
@@ -1551,13 +2711,7 @@ export default function ComplaintWizardIsland() {
                       </p>
                     </div>
 
-                    <span
-                      className={`tabular-nums inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${
-                        evidences.length >= MIN_PHOTOS_PER_COMPLAINT
-                          ? "bg-secondary-soft text-secondary-text"
-                          : "bg-sos-soft text-sos-text"
-                      }`}
-                    >
+                    <span className="tabular-nums inline-flex rounded-full bg-secondary-soft px-2.5 py-1 text-xs font-bold text-secondary-text">
                       {evidences.length} / {MAX_PHOTOS_PER_COMPLAINT} listas
                     </span>
                   </div>
@@ -1579,7 +2733,7 @@ export default function ComplaintWizardIsland() {
                           : "Seleccionar o tomar fotografías (JPG, PNG, WEBP)"}
                       </span>
                       <span className="text-[11px] text-text-secondary">
-                        Al adjuntar la primera foto, tu borrador se guarda automáticamente.
+                        Las fotografías se guardan de forma segura en tu borrador.
                       </span>
                       <input
                         id="photo-annex-input"
@@ -1696,7 +2850,7 @@ export default function ComplaintWizardIsland() {
                 <div className="flex flex-wrap gap-2.5">
                   <button
                     type="button"
-                    onClick={() => goToStep(1)}
+                    onClick={() => goToStep(2)}
                     className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-bg-surface px-4 py-2 text-sm font-semibold text-text-primary hover:bg-bg-canvas"
                   >
                     <ArrowLeft aria-hidden="true" className="h-4 w-4" />
@@ -1706,7 +2860,7 @@ export default function ComplaintWizardIsland() {
                   <button
                     type="button"
                     disabled={savingDraft}
-                    onClick={handleSaveDraftClick}
+                    onClick={handleSaveWitnessesClick}
                     className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-bg-canvas px-4 py-2 text-sm font-semibold text-text-primary hover:bg-primary-soft hover:text-primary disabled:opacity-60"
                   >
                     <Save aria-hidden="true" className="h-4 w-4" />
@@ -1717,17 +2871,17 @@ export default function ComplaintWizardIsland() {
                 <button
                   type="button"
                   disabled={savingDraft}
-                  onClick={handleContinueToStep3}
+                  onClick={handleContinueToStep4}
                   className="inline-flex min-h-[48px] cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-60"
                 >
-                  <span>Continuar a Revisión</span>
+                  <span>Continuar a Denunciante</span>
                   <ArrowRight aria-hidden="true" className="h-4 w-4" />
                 </button>
               </div>
             </section>
           )}
 
-          {step === 3 && (
+          {step === 4 && (
             <section className="rounded-3xl border border-border bg-bg-surface p-5 shadow-xs sm:p-7">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2
@@ -1735,127 +2889,269 @@ export default function ComplaintWizardIsland() {
                   tabIndex={-1}
                   className="m-0 font-display text-xl font-bold text-text-primary focus:outline-none sm:text-2xl"
                 >
-                  3. Tus Datos Legales y Vista Previa
+                  4. Datos del Denunciante, Instancia y Vista Previa
                 </h2>
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${
-                    isProfileComplete
+                    isStep4Ready
                       ? "bg-secondary-soft text-secondary-text"
                       : "bg-sos-soft text-sos-text"
                   }`}
                 >
-                  {isProfileComplete ? "Identidad completa" : "Completa tu identidad"}
+                  {isStep4Ready ? "Listo para emitir" : "Completa tus datos"}
                 </span>
               </div>
 
-              <form onSubmit={handleRefreshProfileAndPreview} className="mt-5 rounded-2xl border border-border bg-bg-canvas p-4 sm:p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="m-0 font-display text-sm font-bold text-text-primary">
-                      Identificación del Denunciante
-                    </h3>
-                    <p className="mt-0.5 mb-0 text-xs text-text-secondary">
-                      Requerida por la Ley N.º 700/2015 para emitir el Documento de Denuncia en PDF.
+              <form onSubmit={handleRefreshProfileAndPreview} className="mt-5 space-y-5">
+                <div className="rounded-2xl border border-border bg-bg-canvas p-4 sm:p-5">
+                  <h3 className="m-0 font-display text-sm font-bold text-text-primary">
+                    Identificación del Denunciante
+                  </h3>
+                  <p className="mt-0.5 mb-0 text-xs text-text-secondary">
+                    Requerida por la Ley N.º 700/2015 para emitir el Documento de Denuncia en PDF.
+                  </p>
+
+                  <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor="wizard-first-names"
+                        className="mb-1 block text-xs font-semibold text-text-primary"
+                      >
+                        Nombre(s) *
+                      </label>
+                      <input
+                        ref={firstNamesInputRef}
+                        id="wizard-first-names"
+                        name="first_names"
+                        type="text"
+                        autoComplete="given-name"
+                        enterKeyHint="next"
+                        value={firstNames}
+                        onChange={(e) => {
+                          setFirstNames(e.target.value);
+                          clearFieldError("firstNames");
+                        }}
+                        aria-invalid={fieldErrors.firstNames ? "true" : "false"}
+                        aria-describedby={
+                          fieldErrors.firstNames ? "wizard-first-names-error" : undefined
+                        }
+                        className="min-h-[48px] w-full rounded-xl border border-border bg-bg-surface px-3.5 py-2.5 text-base text-text-primary sm:text-sm"
+                      />
+                      {fieldErrors.firstNames && (
+                        <p
+                          id="wizard-first-names-error"
+                          className="mt-1 mb-0 text-xs font-medium text-sos-text"
+                        >
+                          {fieldErrors.firstNames}
+                        </p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="wizard-last-names"
+                        className="mb-1 block text-xs font-semibold text-text-primary"
+                      >
+                        Apellido(s) *
+                      </label>
+                      <input
+                        ref={lastNamesInputRef}
+                        id="wizard-last-names"
+                        name="last_names"
+                        type="text"
+                        autoComplete="family-name"
+                        enterKeyHint="next"
+                        value={lastNames}
+                        onChange={(e) => {
+                          setLastNames(e.target.value);
+                          clearFieldError("lastNames");
+                        }}
+                        aria-invalid={fieldErrors.lastNames ? "true" : "false"}
+                        aria-describedby={
+                          fieldErrors.lastNames ? "wizard-last-names-error" : undefined
+                        }
+                        className="min-h-[48px] w-full rounded-xl border border-border bg-bg-surface px-3.5 py-2.5 text-base text-text-primary sm:text-sm"
+                      />
+                      {fieldErrors.lastNames && (
+                        <p
+                          id="wizard-last-names-error"
+                          className="mt-1 mb-0 text-xs font-medium text-sos-text"
+                        >
+                          {fieldErrors.lastNames}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <div className="sm:col-span-2">
+                        <label
+                          htmlFor="wizard-ci"
+                          className="mb-1 block text-xs font-semibold text-text-primary"
+                        >
+                          Nro. CI *
+                        </label>
+                        <input
+                          ref={ciInputRef}
+                          id="wizard-ci"
+                          name="ci_number"
+                          type="text"
+                          autoCorrect="off"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          enterKeyHint="next"
+                          value={ciNumberOnly}
+                          placeholder="Ej. 7482910"
+                          onChange={(e) => {
+                            setCiNumberOnly(e.target.value);
+                            clearFieldError("ciNumberOnly");
+                          }}
+                          aria-invalid={fieldErrors.ciNumberOnly ? "true" : "false"}
+                          aria-describedby={fieldErrors.ciNumberOnly ? "wizard-ci-error" : undefined}
+                          className="min-h-[48px] w-full rounded-xl border border-border bg-bg-surface px-3.5 py-2.5 text-base text-text-primary placeholder:text-text-muted sm:text-sm"
+                        />
+                        {fieldErrors.ciNumberOnly && (
+                          <p
+                            id="wizard-ci-error"
+                            className="mt-1 mb-0 text-xs font-medium text-sos-text"
+                          >
+                            {fieldErrors.ciNumberOnly}
+                          </p>
+                        )}
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="wizard-ci-ext"
+                          className="mb-1 block text-xs font-semibold text-text-primary"
+                        >
+                          Extensión *
+                        </label>
+                        <select
+                          id="wizard-ci-ext"
+                          name="ci_extension"
+                          value={ciExtension}
+                          onChange={(e) => setCiExtension(e.target.value as CiExtension)}
+                          className="min-h-[48px] w-full rounded-xl border border-border bg-bg-surface px-3 py-2.5 text-base font-semibold text-text-primary sm:text-sm"
+                        >
+                          {CI_EXTENSIONS.map((ext) => (
+                            <option key={ext} value={ext}>
+                              {ext}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="wizard-domicile"
+                        className="mb-1 block text-xs font-semibold text-text-primary"
+                      >
+                        Domicilio *
+                      </label>
+                      <input
+                        ref={domicileInputRef}
+                        id="wizard-domicile"
+                        name="address"
+                        type="text"
+                        autoComplete="street-address"
+                        enterKeyHint="done"
+                        value={domicileAddress}
+                        placeholder="Ej. Av. Hernando Siles 350, Zona Central"
+                        onChange={(e) => {
+                          setDomicileAddress(e.target.value);
+                          clearFieldError("domicileAddress");
+                        }}
+                        aria-invalid={fieldErrors.domicileAddress ? "true" : "false"}
+                        aria-describedby={
+                          fieldErrors.domicileAddress ? "wizard-domicile-error" : undefined
+                        }
+                        className="min-h-[48px] w-full rounded-xl border border-border bg-bg-surface px-3.5 py-2.5 text-base text-text-primary placeholder:text-text-muted sm:text-sm"
+                      />
+                      {fieldErrors.domicileAddress && (
+                        <p
+                          id="wizard-domicile-error"
+                          className="mt-1 mb-0 text-xs font-medium text-sos-text"
+                        >
+                          {fieldErrors.domicileAddress}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <fieldset
+                  ref={authorityFieldsetRef}
+                  tabIndex={-1}
+                  aria-describedby={
+                    fieldErrors.targetAuthority ? "wizard-authority-error" : undefined
+                  }
+                  className="rounded-2xl border border-border bg-bg-canvas p-4 focus:outline-none sm:p-5"
+                >
+                  <legend className="px-1 font-display text-sm font-bold text-text-primary">
+                    Instancia a la cual dirigirás la denuncia *
+                  </legend>
+                  <p className="mt-0.5 mb-0 text-xs text-text-secondary">
+                    El Documento de Denuncia se emitirá dirigido únicamente a la institución que selecciones.
+                  </p>
+
+                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {(["FISCALIA", "FELCDA"] as const).map((authKey) => {
+                      const meta = TARGET_AUTHORITY_META[authKey];
+                      const selected = targetAuthority === authKey;
+                      const radioId = `authority-radio-${authKey.toLowerCase()}`;
+                      return (
+                        <label
+                          key={authKey}
+                          htmlFor={radioId}
+                          className={[
+                            "flex min-h-[88px] cursor-pointer items-start gap-3 rounded-2xl border-2 p-4 transition-all",
+                            selected
+                              ? "border-primary bg-primary-soft/65 shadow-xs"
+                              : "border-border bg-bg-surface hover:border-primary/40",
+                          ].join(" ")}
+                        >
+                          <input
+                            id={radioId}
+                            type="radio"
+                            name="target_authority"
+                            value={authKey}
+                            checked={selected}
+                            onChange={() => void handleSelectAuthority(authKey)}
+                            className="mt-1 h-4 w-4 shrink-0 accent-primary"
+                          />
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-display text-sm font-bold text-text-primary">
+                                {meta.label}
+                              </span>
+                              <span className="rounded-full bg-bg-canvas px-2 py-0.5 text-[10px] font-semibold text-text-secondary">
+                                {meta.badge}
+                              </span>
+                            </div>
+                            <p className="mt-1 mb-0 text-xs leading-relaxed text-text-secondary">
+                              {meta.subtitle}
+                            </p>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  {fieldErrors.targetAuthority && (
+                    <p
+                      id="wizard-authority-error"
+                      className="mt-2 mb-0 text-xs font-medium text-sos-text"
+                    >
+                      {fieldErrors.targetAuthority}
                     </p>
-                  </div>
-                </div>
+                  )}
+                </fieldset>
 
-                <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="wizard-full-name" className="mb-1 block text-xs font-semibold text-text-primary">
-                      Nombre completo *
-                    </label>
-                    <input
-                      ref={fullNameInputRef}
-                      id="wizard-full-name"
-                      type="text"
-                      value={fullName}
-                      onChange={(e) => {
-                        setFullName(e.target.value);
-                        clearFieldError("fullName");
-                      }}
-                      aria-invalid={fieldErrors.fullName ? "true" : undefined}
-                      className="w-full rounded-xl border border-border bg-bg-surface px-3.5 py-2.5 text-sm text-text-primary"
-                    />
-                    {fieldErrors.fullName && (
-                      <p className="mt-1 mb-0 text-xs font-medium text-sos-text">{fieldErrors.fullName}</p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label htmlFor="wizard-ci" className="mb-1 block text-xs font-semibold text-text-primary">
-                      Cédula de Identidad (C.I.) *
-                    </label>
-                    <input
-                      ref={ciInputRef}
-                      id="wizard-ci"
-                      type="text"
-                      value={ciNumber}
-                      placeholder="Ej. 7482910 CH"
-                      onChange={(e) => {
-                        setCiNumber(e.target.value);
-                        clearFieldError("ciNumber");
-                      }}
-                      aria-invalid={fieldErrors.ciNumber ? "true" : undefined}
-                      className="w-full rounded-xl border border-border bg-bg-surface px-3.5 py-2.5 text-sm text-text-primary placeholder:text-text-muted"
-                    />
-                    {fieldErrors.ciNumber && (
-                      <p className="mt-1 mb-0 text-xs font-medium text-sos-text">{fieldErrors.ciNumber}</p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label htmlFor="wizard-phone" className="mb-1 block text-xs font-semibold text-text-primary">
-                      Teléfono / WhatsApp *
-                    </label>
-                    <input
-                      ref={phoneInputRef}
-                      id="wizard-phone"
-                      type="tel"
-                      value={phone}
-                      placeholder="Ej. +591 71234567"
-                      onChange={(e) => {
-                        setPhone(e.target.value);
-                        clearFieldError("phone");
-                      }}
-                      aria-invalid={fieldErrors.phone ? "true" : undefined}
-                      className="w-full rounded-xl border border-border bg-bg-surface px-3.5 py-2.5 text-sm text-text-primary placeholder:text-text-muted"
-                    />
-                    {fieldErrors.phone && (
-                      <p className="mt-1 mb-0 text-xs font-medium text-sos-text">{fieldErrors.phone}</p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label htmlFor="wizard-domicile" className="mb-1 block text-xs font-semibold text-text-primary">
-                      Domicilio actual en Sucre *
-                    </label>
-                    <input
-                      ref={domicileInputRef}
-                      id="wizard-domicile"
-                      type="text"
-                      value={domicileAddress}
-                      placeholder="Ej. Av. Hernando Siles 350, Zona Central"
-                      onChange={(e) => {
-                        setDomicileAddress(e.target.value);
-                        clearFieldError("domicileAddress");
-                      }}
-                      aria-invalid={fieldErrors.domicileAddress ? "true" : undefined}
-                      className="w-full rounded-xl border border-border bg-bg-surface px-3.5 py-2.5 text-sm text-text-primary placeholder:text-text-muted"
-                    />
-                    {fieldErrors.domicileAddress && (
-                      <p className="mt-1 mb-0 text-xs font-medium text-sos-text">
-                        {fieldErrors.domicileAddress}
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="mt-4 flex justify-end">
+                <div className="flex justify-end">
                   <button
                     type="submit"
                     disabled={savingProfile || loadingPreview}
-                    className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-primary/30 bg-bg-surface px-4 py-2 text-xs font-semibold text-primary hover:bg-primary-soft disabled:opacity-60"
+                    className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border border-primary/30 bg-bg-surface px-4 py-2 text-xs font-semibold text-primary hover:bg-primary-soft disabled:opacity-60"
                   >
                     <Save aria-hidden="true" className="h-3.5 w-3.5" />
                     <span>
@@ -1870,16 +3166,16 @@ export default function ComplaintWizardIsland() {
               <div className="mt-6">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <h3 className="m-0 font-display text-sm font-bold text-text-primary">
-                    Vista Previa Oficial (incluye Anexo Fotográfico)
+                    Vista Previa Oficial del Documento de Denuncia
                   </h3>
                   <span className="tabular-nums text-xs text-text-secondary">
-                    {evidences.length} fotografía(s) incrustadas
+                    {evidences.length} fotografía(s) en Anexo Fotográfico
                   </span>
                 </div>
 
                 {loadingPreview ? (
                   <div className="flex min-h-[340px] items-center justify-center rounded-2xl border border-border bg-bg-canvas p-6 text-sm text-text-secondary">
-                    Generando vista previa del Documento de Denuncia con tus fotografías...
+                    Generando vista previa del Documento de Denuncia...
                   </div>
                 ) : previewData ? (
                   <iframe
@@ -1909,11 +3205,11 @@ export default function ComplaintWizardIsland() {
               <div className="mt-7 flex flex-col-reverse gap-3 border-t border-border pt-5 sm:flex-row sm:items-center sm:justify-between">
                 <button
                   type="button"
-                  onClick={() => goToStep(2)}
+                  onClick={() => goToStep(3)}
                   className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-border bg-bg-surface px-4 py-2 text-sm font-semibold text-text-primary hover:bg-bg-canvas"
                 >
                   <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-                  <span>Editar hechos o fotos</span>
+                  <span>Volver a Pruebas</span>
                 </button>
 
                 <button
@@ -1929,7 +3225,7 @@ export default function ComplaintWizardIsland() {
             </section>
           )}
 
-          {step === 4 && submittedComplaint && (
+          {step === 5 && submittedComplaint && (
             <section className="rounded-3xl border border-secondary/35 bg-bg-surface p-5 shadow-xs sm:p-8">
               <div className="flex items-start gap-3">
                 <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-secondary-soft text-secondary-text">
@@ -1969,13 +3265,27 @@ export default function ComplaintWizardIsland() {
                   )}
                 </div>
                 <p className="mt-2 mb-0 text-xs text-text-secondary">
-                  Incluye el cuerpo formal con sustento jurídico y{" "}
-                  <strong className="tabular-nums">{evidences.length} fotografía(s)</strong> en la
-                  página final de Anexo Fotográfico.
+                  Dirigido a{" "}
+                  <strong>
+                    {submittedComplaint.target_authority
+                      ? TARGET_AUTHORITY_META[submittedComplaint.target_authority].label
+                      : "la instancia seleccionada"}
+                  </strong>{" "}
+                  con sustento jurídico y{" "}
+                  <strong className="tabular-nums">{evidences.length} fotografía(s)</strong> en el Anexo Fotográfico.
                 </p>
               </div>
 
               <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => handlePrintPreview(submittedComplaint.id)}
+                  className="inline-flex min-h-[50px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-primary/30 bg-bg-surface px-5 py-3 text-sm font-semibold text-primary hover:bg-primary-soft"
+                >
+                  <Printer aria-hidden="true" className="h-5 w-5" />
+                  <span>Imprimir documento</span>
+                </button>
+
                 <button
                   type="button"
                   disabled={downloadingPdf}
@@ -1998,23 +3308,44 @@ export default function ComplaintWizardIsland() {
                 </a>
               </div>
 
-              <div className="mt-6 rounded-2xl border border-primary/20 bg-primary-soft/45 p-5">
-                <h3 className="m-0 font-display text-sm font-bold text-text-primary">
-                  ¿Cómo presentar este PDF ante las autoridades en Sucre?
-                </h3>
-                <ol className="mt-2.5 mb-0 list-decimal space-y-1.5 pl-4 text-xs leading-relaxed text-text-secondary">
-                  <li>
-                    Descarga e imprime el <strong>Documento de Denuncia</strong> completo (incluye el Anexo Fotográfico al final).
-                  </li>
-                  <li>
-                    Firma el documento al pie de página junto con tu Cédula de Identidad antes de entregarlo.
-                  </li>
-                  <li>
-                    Preséntalo directamente ante <strong>POFOMA</strong>, el{" "}
-                    <strong>Ministerio Público (Fiscalía)</strong> o <strong>CEMZOO Sucre</strong>.
-                    SOS Animal no realiza seguimiento procesal posterior dentro de la plataforma.
-                  </li>
-                </ol>
+              <FilingAddressCard authority={submittedComplaint.target_authority} />
+
+              <div className="mt-6">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="m-0 font-display text-sm font-bold text-text-primary">
+                    Vista Previa del Documento Emitido
+                  </h3>
+                  <span className="tabular-nums text-xs text-text-secondary">
+                    {submittedComplaint.tracking_code}
+                  </span>
+                </div>
+
+                {loadingPreview ? (
+                  <div className="flex min-h-[340px] items-center justify-center rounded-2xl border border-border bg-bg-canvas p-6 text-sm text-text-secondary">
+                    Cargando vista previa final del Documento de Denuncia...
+                  </div>
+                ) : previewData ? (
+                  <iframe
+                    ref={finalPreviewIframeRef}
+                    title="Vista previa definitiva del Documento de Denuncia"
+                    srcDoc={previewData.html_preview}
+                    sandbox="allow-same-origin allow-modals"
+                    className="h-[480px] w-full rounded-2xl border border-border bg-white shadow-inner sm:h-[560px]"
+                  />
+                ) : (
+                  <div className="flex min-h-[180px] flex-col items-center justify-center gap-3 rounded-2xl border border-border bg-bg-canvas p-6 text-center">
+                    <p className="m-0 text-sm text-text-secondary">
+                      No pudimos cargar la vista previa automáticamente.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void loadHtmlPreview(submittedComplaint.id)}
+                      className="inline-flex min-h-[40px] cursor-pointer items-center rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-hover"
+                    >
+                      Reintentar vista previa
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
@@ -2034,107 +3365,6 @@ export default function ComplaintWizardIsland() {
               </div>
             </section>
           )}
-        </div>
-
-        <aside className="hidden space-y-4 lg:sticky lg:top-24 lg:col-span-5 lg:block xl:col-span-4">
-          <div className="rounded-3xl border border-primary/20 bg-primary-soft/60 p-5">
-            <div className="flex items-center gap-2 text-primary">
-              <Scale aria-hidden="true" className="h-4 w-4 shrink-0" />
-              <h2 className="m-0 font-display text-sm font-bold">
-                Sustento Legal Aplicable
-              </h2>
-            </div>
-
-            {selectedCategory ? (
-              <div className="mt-3 space-y-2 text-sm">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-                      OFFENSE_MAIN_TYPE_META[selectedCategory.main_type].badgeClass
-                    }`}
-                  >
-                    {selectedCategory.main_type}
-                  </span>
-                  <span className="font-semibold text-text-primary">
-                    {selectedCategory.subtype_name}
-                  </span>
-                </div>
-                <p className="m-0 text-xs leading-relaxed text-text-primary">
-                  {selectedCategory.legal_basis}
-                </p>
-              </div>
-            ) : selectedMainType ? (
-              <div className="mt-3 space-y-1 text-xs">
-                <p className="m-0 font-semibold text-primary">
-                  {OFFENSE_MAIN_TYPE_META[selectedMainType].article}
-                </p>
-                <p className="m-0 text-text-secondary">
-                  Elige la modalidad específica para completar el encuadre legal.
-                </p>
-              </div>
-            ) : (
-              <p className="mt-3 mb-0 text-xs leading-relaxed text-text-secondary">
-                Selecciona el tipo de hecho en el Paso 1 para vincular Ley N.º 700/2015, Código
-                Penal Arts. 350 bis / 350 ter y Ley Municipal N.º 252/2022.
-              </p>
-            )}
-          </div>
-
-          <div className="rounded-3xl border border-border bg-bg-surface p-5 shadow-xs">
-            <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
-              <div className="flex items-center gap-2">
-                <FileText aria-hidden="true" className="h-4 w-4 text-primary" />
-                <h2 className="m-0 font-display text-sm font-bold text-text-primary">
-                  Resumen · Documento de Denuncia
-                </h2>
-              </div>
-              <span className="rounded-full bg-bg-canvas px-2 py-0.5 text-[11px] font-semibold text-text-secondary">
-                {submittedComplaint ? "EMITIDO" : "BORRADOR"}
-              </span>
-            </div>
-
-            <dl className="m-0 mt-3 space-y-2.5 text-xs">
-              <div>
-                <dt className="font-semibold text-text-secondary">Denunciante</dt>
-                <dd className="m-0 mt-0.5 text-text-primary">
-                  {fullName.trim() || currentUser?.full_name || "Pendiente"}
-                  {ciNumber.trim() ? (
-                    <span className="tabular-nums text-text-secondary"> · C.I. {ciNumber.trim()}</span>
-                  ) : null}
-                </dd>
-              </div>
-
-              <div>
-                <dt className="font-semibold text-text-secondary">Tipificación</dt>
-                <dd className="m-0 mt-0.5 text-text-primary">
-                  {selectedCategory
-                    ? `${selectedCategory.main_type} — ${selectedCategory.subtype_name}`
-                    : selectedMainType ?? "Por seleccionar"}
-                </dd>
-              </div>
-
-              <div>
-                <dt className="font-semibold text-text-secondary">Fecha y lugar</dt>
-                <dd className="tabular-nums m-0 mt-0.5 text-text-primary">
-                  {formatLocalDateTimeInputDisplay(incidentDateLocal)} ·{" "}
-                  {incidentAddress.trim() || "Por completar"}
-                </dd>
-                {latitude !== null && longitude !== null && (
-                  <dd className="tabular-nums m-0 mt-0.5 text-[11px] text-secondary-text">
-                    GPS: {latitude.toFixed(5)}, {longitude.toFixed(5)}
-                  </dd>
-                )}
-              </div>
-
-              <div>
-                <dt className="font-semibold text-text-secondary">Anexo Fotográfico</dt>
-                <dd className="tabular-nums m-0 mt-0.5 text-text-primary">
-                  {evidences.length} / {MAX_PHOTOS_PER_COMPLAINT} fotografía(s)
-                </dd>
-              </div>
-            </dl>
-          </div>
-        </aside>
       </div>
 
       <dialog
@@ -2161,9 +3391,11 @@ export default function ComplaintWizardIsland() {
               ¿Emitir el Documento de Denuncia definitivo?
             </h2>
             <p className="mt-2 mb-0 text-sm leading-relaxed text-text-secondary">
-              Se generará el PDF oficial de tu <strong>Documento de Denuncia</strong> con código
-              correlativo único y tus <strong>{evidences.length} fotografía(s)</strong> incrustadas en
-              el Anexo Fotográfico. Luego no podrá modificarse ni eliminarse.
+              Se generará el PDF oficial dirigido a{" "}
+              <strong>
+                {targetAuthority ? TARGET_AUTHORITY_META[targetAuthority].label : "la instancia seleccionada"}
+              </strong>{" "}
+              con código correlativo único y tus <strong>{evidences.length} fotografía(s)</strong> en el Anexo Fotográfico. Luego no podrá modificarse ni eliminarse.
             </p>
           </div>
         </div>

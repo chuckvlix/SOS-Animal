@@ -2,9 +2,10 @@
 
 import base64
 import logging
+import re
 import textwrap
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 
 import sqlalchemy as sa
@@ -37,14 +38,18 @@ from app.modules.complaints.models import (
     EvidenceType,
     OffenseCategory,
     OffenseMainType,
+    TargetAuthority,
 )
 from app.modules.complaints.schemas import (
+    DEFAULT_ACCUSED_NAME,
     TRACKING_CODE_PATTERN,
+    AccusedParty,
     ComplaintCategoryStat,
     ComplaintCreateRequest,
     ComplaintEvidenceCreateRequest,
     ComplaintStatsRead,
     ComplaintUpdateRequest,
+    ComplaintWitness,
 )
 
 logger = logging.getLogger(__name__)
@@ -55,38 +60,195 @@ _JINJA_ENV = Environment(
     autoescape=select_autoescape(["html", "xml"]),
 )
 
-_MALTRATO_LEGAL_BASIS = (
-    "Constitución Política del Estado (Arts. 33 y 405); Ley N.° 700/2015 para la Defensa de los "
-    "Animales contra Actos de Crueldad y Maltrato; Código Penal Boliviano Art. 350 bis "
-    "(Tratos Crueles); D.S. N.° 4341/2020; Ley Municipal Autonómica N.° 252/2022 de Sucre."
+_CPE_ARTS_33_34_STANDARD = (
+    "Constitución Política del Estado — Artículos 33 y 34: El artículo 33 reconoce el derecho a "
+    "un medio ambiente saludable, protegido y equilibrado, incluyendo el desarrollo de otros seres "
+    "vivos; el artículo 34 faculta a cualquier persona a ejercer acciones legales en defensa del "
+    "medio ambiente."
 )
-_BIOCIDIO_LEGAL_BASIS = (
-    "Constitución Política del Estado (Arts. 33 y 405); Ley N.° 700/2015 para la Defensa de los "
-    "Animales contra Actos de Crueldad y Maltrato; Código Penal Boliviano Art. 350 ter "
-    "(Biocidio); D.S. N.° 4341/2020; Ley Municipal Autonómica N.° 252/2022 de Sucre."
+
+_MALTRATO_FISICO_LEGAL_BASIS = (
+    "Constitución Política del Estado — Artículos 33 y 34: El artículo 33 reconoce el derecho a "
+    "un medio ambiente saludable, protegido y equilibrado, cuyo ejercicio debe permitir el "
+    "desarrollo de otros seres vivos. El artículo 34 faculta a cualquier persona a ejercer "
+    "acciones legales en defensa del medio ambiente.\n\n"
+    "Ley N.º 700, «Para la defensa de los animales contra actos de crueldad y maltrato» (1 de "
+    "junio de 2015): El artículo 1 establece el marco normativo para proteger a los animales "
+    "contra actos de violencia, crueldad y maltrato; el artículo 3, inciso c), reconoce su "
+    "derecho a ser protegidos contra todo tipo de violencia, maltrato y crueldad; y el artículo "
+    "5, parágrafo I, inciso a), establece la obligación de evitar causarles o permitirles "
+    "sufrimientos innecesarios.\n\n"
+    "Código Penal — Artículo 350 bis (Tratos crueles): Sanciona a quien ocasione, con "
+    "ensañamiento o por motivos fútiles, sufrimiento grave y daño que provoque la pérdida total "
+    "o parcial de un sentido, de parte de la fisonomía o de un órgano de un animal."
+)
+
+_MALTRATO_PSICOLOGICO_LEGAL_BASIS = (
+    f"{_CPE_ARTS_33_34_STANDARD}\n\n"
+    "Ley N.º 700, «Para la defensa de los animales contra actos de crueldad y maltrato» (1 de "
+    "junio de 2015): El artículo 1 establece la protección de los animales contra actos de "
+    "violencia, crueldad y maltrato; el artículo 3, inciso c), reconoce su derecho a ser "
+    "protegidos contra toda forma de violencia, maltrato y crueldad; y el artículo 5, parágrafo "
+    "I, inciso a), establece la obligación de evitar causarles o permitirles sufrimientos "
+    "innecesarios.\n\n"
+    "Código Penal — Artículo 350 bis (Tratos crueles): Puede resultar aplicable cuando las "
+    "conductas que provocan sufrimiento psicológico concurren con ensañamiento o motivos fútiles "
+    "y ocasionan sufrimiento grave y el daño específico exigido por la norma, consistente en la "
+    "pérdida total o parcial de un sentido, de parte de la fisonomía o de un órgano del animal."
+)
+
+_MALTRATO_NEGLIGENCIA_LEGAL_BASIS = (
+    "Constitución Política del Estado — Artículos 33 y 34: El artículo 33 reconoce el derecho a "
+    "un medio ambiente saludable, protegido y equilibrado, que comprende el desarrollo de otros "
+    "seres vivos; el artículo 34 faculta a cualquier persona a ejercer acciones legales en defensa "
+    "del medio ambiente.\n\n"
+    "Ley N.º 700, «Para la defensa de los animales contra actos de crueldad y maltrato» (1 de "
+    "junio de 2015): El artículo 3, inciso d), reconoce el derecho de los animales a ser "
+    "auxiliados y atendidos. Asimismo, el artículo 5, parágrafo I, inciso a), obliga a evitar "
+    "causarles o permitirles sufrimientos innecesarios; y el parágrafo II, incisos b), c) y e), "
+    "establece para los dueños o encargados la obligación de proporcionar atención "
+    "médico-veterinaria adecuada y oportuna, alimentación, abrigo necesario y abstenerse de "
+    "abandonarlos.\n\n"
+    "Código Penal — Artículo 350 bis (Tratos crueles): Podría aplicarse cuando la omisión de "
+    "cuidados, realizada con ensañamiento o por motivos fútiles, ocasiona sufrimiento grave y un "
+    "daño que provoca la pérdida total o parcial de un sentido, de parte de la fisonomía o de un "
+    "órgano del animal, siempre que se acrediten los elementos exigidos por la norma."
+)
+
+_EXPLOTACION_ANIMAL_LEGAL_BASIS = (
+    f"{_CPE_ARTS_33_34_STANDARD}\n\n"
+    "Ley N.º 700, «Para la defensa de los animales contra actos de crueldad y maltrato» (1 de "
+    "junio de 2015): El artículo 1 establece la protección contra actos de violencia, crueldad y "
+    "maltrato; el artículo 5, parágrafo I, inciso a), obliga a evitar sufrimientos innecesarios; "
+    "y el artículo 6, incisos c) y d), prohíbe someter a los animales a trabajos que superen su "
+    "resistencia o capacidad hasta causarles enfermedades o la muerte, así como trasladarlos "
+    "mediante procedimientos que impliquen crueldad, malos tratos, fatiga o falta de descanso."
+    "\n\n"
+    "Código Penal — Artículo 350 bis (Tratos crueles): Sanciona las conductas de explotación "
+    "que, realizadas con ensañamiento o por motivos fútiles, ocasionen sufrimiento grave y un "
+    "daño que provoque la pérdida total o parcial de un sentido, de parte de la fisonomía o de "
+    "un órgano. Asimismo, contempla el uso de animales para cualquier práctica sexual."
+)
+
+_MALTRATO_CONFINAMIENTO_LEGAL_BASIS = (
+    "Constitución Política del Estado — Artículos 33 y 34: El artículo 33 reconoce el derecho a "
+    "un medio ambiente saludable, protegido y equilibrado, cuyo ejercicio debe permitir el "
+    "desarrollo de otros seres vivos; el artículo 34 faculta a cualquier persona a ejercer "
+    "acciones legales en defensa del medio ambiente.\n\n"
+    "Ley N.º 700, «Para la defensa de los animales contra actos de crueldad y maltrato» (1 de "
+    "junio de 2015): El artículo 3, incisos b), c) y d), reconoce el derecho de los animales a un "
+    "ambiente saludable y protegido, a recibir protección contra la violencia, el maltrato y la "
+    "crueldad, y a ser auxiliados y atendidos. Asimismo, el artículo 5, parágrafo I, inciso a), "
+    "establece la obligación de evitar causarles o permitirles sufrimientos innecesarios; y el "
+    "parágrafo II, incisos b), c) y e), establece obligaciones de cuidado, alimentación, abrigo "
+    "y no abandono.\n\n"
+    "Código Penal — Artículo 350 bis (Tratos crueles): Puede configurarse cuando el "
+    "confinamiento, realizado con ensañamiento o por motivos fútiles, ocasiona sufrimiento grave "
+    "y un daño que provoca la pérdida total o parcial de un sentido, de parte de la fisonomía o "
+    "de un órgano del animal."
+)
+
+_BIOCIDIO_ENSANAMIENTO_LEGAL_BASIS = (
+    f"{_CPE_ARTS_33_34_STANDARD}\n\n"
+    "Ley N.º 700, «Para la defensa de los animales contra actos de crueldad y maltrato» (1 de "
+    "junio de 2015): El artículo 1 establece el marco normativo para la defensa de los animales "
+    "contra actos de violencia, crueldad y maltrato; el artículo 3, inciso c), reconoce su "
+    "derecho a ser protegidos contra estas conductas; y el artículo 5, parágrafo I, inciso a), "
+    "obliga a evitar causarles o permitirles sufrimientos innecesarios.\n\n"
+    "Código Penal — Artículo 350 ter (Biocidio): Sanciona con privación de libertad de dos (2) "
+    "a cinco (5) años y multa de treinta (30) a ciento ochenta (180) días a quien matare a un "
+    "animal con ensañamiento o por motivos fútiles. El ensañamiento constituye una de las "
+    "circunstancias expresamente previstas para la configuración de este delito."
+)
+
+_BIOCIDIO_FUTILES_LEGAL_BASIS = (
+    f"{_CPE_ARTS_33_34_STANDARD}\n\n"
+    "Ley N.º 700, «Para la defensa de los animales contra actos de crueldad y maltrato» (1 de "
+    "junio de 2015): El artículo 1 establece la protección de los animales contra actos de "
+    "violencia, crueldad y maltrato; el artículo 3, inciso c), reconoce su derecho a ser "
+    "protegidos contra estas conductas; y el artículo 5, parágrafo I, inciso a), establece la "
+    "obligación de evitar causarles o permitirles sufrimientos innecesarios.\n\n"
+    "Código Penal — Artículo 350 ter (Biocidio): Sanciona con privación de libertad de dos (2) "
+    "a cinco (5) años y multa de treinta (30) a ciento ochenta (180) días a quien matare a un "
+    "animal con ensañamiento o por motivos fútiles. Esta última circunstancia comprende la "
+    "muerte provocada por razones triviales, caprichosas o insignificantes, cuya existencia "
+    "deberá acreditarse en cada caso concreto."
+)
+
+_BIOCIDIO_MULTIPLE_LEGAL_BASIS = (
+    f"{_CPE_ARTS_33_34_STANDARD}\n\n"
+    "Ley N.º 700, «Para la defensa de los animales contra actos de crueldad y maltrato» (1 de "
+    "junio de 2015): El artículo 1 establece el marco normativo de protección de los animales "
+    "contra actos de violencia, crueldad y maltrato; y el artículo 3, inciso c), reconoce su "
+    "derecho a ser protegidos contra estas conductas.\n\n"
+    "Código Penal — Artículo 350 ter, parágrafos I y II (Biocidio): El parágrafo I sanciona a "
+    "quien matare a un animal con ensañamiento o por motivos fútiles, con privación de libertad "
+    "de dos (2) a cinco (5) años y multa de treinta (30) a ciento ochenta (180) días. El "
+    "parágrafo II establece que la sanción será agravada en un tercio de la pena máxima cuando "
+    "se mate a más de un animal."
+)
+
+_BIOCIDIO_CONSECUENCIA_LEGAL_BASIS = (
+    f"{_CPE_ARTS_33_34_STANDARD}\n\n"
+    "Ley N.º 700, «Para la defensa de los animales contra actos de crueldad y maltrato» (1 de "
+    "junio de 2015): El artículo 1 establece la protección de los animales contra actos de "
+    "violencia, crueldad y maltrato; el artículo 3, inciso c), reconoce su derecho a ser "
+    "protegidos contra estas conductas; y el artículo 5, parágrafo I, inciso a), establece la "
+    "obligación de evitar causarles o permitirles sufrimientos innecesarios.\n\n"
+    "Código Penal — Artículo 350 bis, parágrafo III (Tratos crueles): Establece que la pena será "
+    "agravada en un tercio de la pena máxima cuando, como producto del trato cruel, se ocasione "
+    "la muerte del animal.\n\n"
+    "Código Penal — Artículo 350 ter (Biocidio): También deberá considerarse cuando la muerte "
+    "del animal sea provocada con ensañamiento o por motivos fútiles, debiendo acreditarse los "
+    "elementos propios de este delito."
+)
+
+_BIOCIDIO_CRUELDAD_LEGAL_BASIS = (
+    f"{_CPE_ARTS_33_34_STANDARD}\n\n"
+    "Ley N.º 700, «Para la defensa de los animales contra actos de crueldad y maltrato» (1 de "
+    "junio de 2015): El artículo 1 establece el marco normativo para la defensa de los animales "
+    "contra actos de violencia, crueldad y maltrato; el artículo 3, inciso c), reconoce su "
+    "derecho a ser protegidos contra estas conductas; y el artículo 5, parágrafo I, inciso a), "
+    "establece la obligación de evitar causarles o permitirles sufrimientos innecesarios.\n\n"
+    "Código Penal — Artículo 350 ter (Biocidio): Sanciona a quien matare a un animal con "
+    "ensañamiento o por motivos fútiles, estableciendo una pena de dos (2) a cinco (5) años de "
+    "privación de libertad y multa de treinta (30) a ciento ochenta (180) días. La crueldad "
+    "ejercida para provocar la muerte podrá ser relevante para demostrar el ensañamiento, "
+    "siempre que se acrediten las circunstancias que lo configuran."
 )
 
 DEFAULT_OFFENSE_CATEGORIES: tuple[tuple[OffenseMainType, str, str], ...] = (
-    (OffenseMainType.MALTRATO, "Maltrato físico", _MALTRATO_LEGAL_BASIS),
-    (OffenseMainType.MALTRATO, "Maltrato psicológico", _MALTRATO_LEGAL_BASIS),
-    (OffenseMainType.MALTRATO, "Maltrato por negligencia", _MALTRATO_LEGAL_BASIS),
-    (OffenseMainType.MALTRATO, "Abandono", _MALTRATO_LEGAL_BASIS),
-    (OffenseMainType.MALTRATO, "Explotación", _MALTRATO_LEGAL_BASIS),
-    (OffenseMainType.MALTRATO, "Maltrato por confinamiento", _MALTRATO_LEGAL_BASIS),
+    (OffenseMainType.MALTRATO, "Maltrato físico", _MALTRATO_FISICO_LEGAL_BASIS),
+    (OffenseMainType.MALTRATO, "Maltrato psicológico", _MALTRATO_PSICOLOGICO_LEGAL_BASIS),
+    (OffenseMainType.MALTRATO, "Maltrato por negligencia", _MALTRATO_NEGLIGENCIA_LEGAL_BASIS),
+    (OffenseMainType.MALTRATO, "Explotación animal", _EXPLOTACION_ANIMAL_LEGAL_BASIS),
+    (OffenseMainType.MALTRATO, "Maltrato por confinamiento", _MALTRATO_CONFINAMIENTO_LEGAL_BASIS),
+    (OffenseMainType.BIOCIDIO, "Biocidio por ensañamiento", _BIOCIDIO_ENSANAMIENTO_LEGAL_BASIS),
+    (OffenseMainType.BIOCIDIO, "Biocidio por motivos fútiles", _BIOCIDIO_FUTILES_LEGAL_BASIS),
     (
-        OffenseMainType.MALTRATO,
-        "Maltrato sanitario (falta de atención médica)",
-        _MALTRATO_LEGAL_BASIS,
+        OffenseMainType.BIOCIDIO,
+        "Biocidio múltiple (varios animales)",
+        _BIOCIDIO_MULTIPLE_LEGAL_BASIS,
     ),
-    (OffenseMainType.MALTRATO, "Maltrato sexual", _MALTRATO_LEGAL_BASIS),
-    (OffenseMainType.BIOCIDIO, "Biocidio por ensañamiento", _BIOCIDIO_LEGAL_BASIS),
-    (OffenseMainType.BIOCIDIO, "Biocidio por motivos fútiles", _BIOCIDIO_LEGAL_BASIS),
-    (OffenseMainType.BIOCIDIO, "Biocidio múltiple (varios animales)", _BIOCIDIO_LEGAL_BASIS),
-    (OffenseMainType.BIOCIDIO, "Biocidio como consecuencia de maltrato", _BIOCIDIO_LEGAL_BASIS),
-    (OffenseMainType.BIOCIDIO, "Biocidio por crueldad", _BIOCIDIO_LEGAL_BASIS),
+    (
+        OffenseMainType.BIOCIDIO,
+        "Biocidio como consecuencia de maltrato",
+        _BIOCIDIO_CONSECUENCIA_LEGAL_BASIS,
+    ),
+    (OffenseMainType.BIOCIDIO, "Biocidio por crueldad", _BIOCIDIO_CRUELDAD_LEGAL_BASIS),
 )
 
-MIN_PHOTOS_PER_COMPLAINT = 1
+_ACTIVE_SUBTYPE_NAMES: tuple[str, ...] = tuple(
+    subtype_name for _, subtype_name, _ in DEFAULT_OFFENSE_CATEGORIES
+)
+
+_DEPRECATED_SUBTYPE_NAMES: tuple[str, ...] = (
+    "Abandono",
+    "Maltrato sanitario (falta de atención médica)",
+    "Maltrato sexual",
+)
+
+MIN_PHOTOS_PER_COMPLAINT = 0
 MAX_PHOTOS_PER_COMPLAINT = 3
 
 _EVIDENCE_ALLOWED_MIMES: dict[EvidenceType, frozenset[str]] = {
@@ -94,6 +256,33 @@ _EVIDENCE_ALLOWED_MIMES: dict[EvidenceType, frozenset[str]] = {
 }
 
 _INSTITUTIONAL_ROLES: frozenset[UserRole] = frozenset({UserRole.ADMIN})
+
+_TARGET_AUTHORITY_RECIPIENTS: dict[TargetAuthority, str] = {
+    TargetAuthority.FISCALIA: "SEÑOR FISCAL DE MATERIA DE TURNO DE LA CAPITAL",
+    TargetAuthority.FELCDA: (
+        "SEÑOR COMANDANTE DE LA FUERZA ESPECIAL DE LUCHA CONTRA LOS DELITOS AMBIENTALES (FELCDA)"
+    ),
+}
+_PENDING_AUTHORITY_RECIPIENT = (
+    "SEÑOR FISCAL DE MATERIA DE TURNO DE LA CAPITAL / "
+    "SEÑOR COMANDANTE DE LA FUERZA ESPECIAL DE LUCHA CONTRA LOS DELITOS AMBIENTALES (FELCDA)"
+)
+_BOLIVIA_TZ = timezone(timedelta(hours=-4))
+_SPANISH_MONTHS: tuple[str, ...] = (
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
+    "diciembre",
+)
+_CI_EXT_RE = re.compile(r"^(.*?)\s*[-\s]+(CH|PO|LP|SC|CB|OR|TJ|BE|PD)$", re.IGNORECASE)
 
 _ALLOWED_DATA_IMAGE_PREFIXES: tuple[str, ...] = (
     "data:image/jpeg;base64,",
@@ -103,16 +292,50 @@ _ALLOWED_DATA_IMAGE_PREFIXES: tuple[str, ...] = (
 
 
 def ensure_offense_categories_seeded(session: Session) -> None:
-    """Idempotently seed the 13 statutory Maltrato and Biocidio offense modalities."""
-    existing_names = set(session.exec(select(OffenseCategory.subtype_name)).all())
+    """Idempotently seed the 10 statutory Maltrato and Biocidio offense modalities."""
+    categories = list(session.exec(select(OffenseCategory)).all())
+    by_name = {cat.subtype_name: cat for cat in categories}
+    mutated = False
+
+    legacy_exploitation = by_name.get("Explotación")
+    if legacy_exploitation is not None and "Explotación animal" not in by_name:
+        legacy_exploitation.subtype_name = "Explotación animal"
+        session.add(legacy_exploitation)
+        by_name["Explotación animal"] = legacy_exploitation
+        del by_name["Explotación"]
+        mutated = True
+
+    for deprecated_name in _DEPRECATED_SUBTYPE_NAMES:
+        deprecated_cat = by_name.get(deprecated_name)
+        if deprecated_cat is None or deprecated_cat.id is None:
+            continue
+        has_complaints = session.exec(
+            select(Complaint.id).where(Complaint.offense_category_id == deprecated_cat.id).limit(1)
+        ).first()
+        if has_complaints is None:
+            session.delete(deprecated_cat)
+            del by_name[deprecated_name]
+            mutated = True
+
+    for _main_type, subtype_name, legal_basis in DEFAULT_OFFENSE_CATEGORIES:
+        existing = by_name.get(subtype_name)
+        if existing is not None and existing.legal_basis != legal_basis:
+            existing.legal_basis = legal_basis
+            session.add(existing)
+            mutated = True
+
     missing = [
         OffenseCategory(main_type=main_type, subtype_name=subtype_name, legal_basis=legal_basis)
         for main_type, subtype_name, legal_basis in DEFAULT_OFFENSE_CATEGORIES
-        if subtype_name not in existing_names
+        if subtype_name not in by_name
     ]
-    if not missing:
+    if missing:
+        session.add_all(missing)
+        mutated = True
+
+    if not mutated:
         return
-    session.add_all(missing)
+
     try:
         session.commit()
     except IntegrityError:
@@ -126,7 +349,9 @@ def list_offense_categories(
 ) -> list[OffenseCategory]:
     """Return seeded legal offense categories optionally filtered by main_type."""
     ensure_offense_categories_seeded(session)
-    stmt = select(OffenseCategory)
+    stmt = select(OffenseCategory).where(
+        OffenseCategory.subtype_name.in_(_ACTIVE_SUBTYPE_NAMES)  # type: ignore[attr-defined]
+    )
     if main_type is not None:
         stmt = stmt.where(OffenseCategory.main_type == main_type)
     stmt = stmt.order_by(sa.asc(OffenseCategory.id))  # type: ignore[arg-type]
@@ -197,6 +422,81 @@ def _get_category_or_404(session: Session, category_id: int) -> OffenseCategory:
     return category
 
 
+def _format_party_full_name(first_name: str, last_name: str | None) -> str:
+    clean_first = first_name.strip()
+    clean_last = (last_name or "").strip()
+    return f"{clean_first} {clean_last}".strip() if clean_last else clean_first
+
+
+def _derive_legacy_accused_fields(
+    accused_parties: list[dict[str, str | None]],
+) -> tuple[str, str | None]:
+    if not accused_parties:
+        return DEFAULT_ACCUSED_NAME, None
+    names = [
+        _format_party_full_name(
+            str(item.get("first_name") or ""),
+            item.get("last_name"),
+        )
+        for item in accused_parties
+    ]
+    joined_names = "; ".join(name for name in names if name) or DEFAULT_ACCUSED_NAME
+    if len(joined_names) > 200:
+        joined_names = joined_names[:197].rstrip() + "..."
+    first_address = next(
+        (
+            str(item["address"]).strip()
+            for item in accused_parties
+            if item.get("address") and str(item["address"]).strip()
+        ),
+        None,
+    )
+    return joined_names, first_address
+
+
+def _serialize_accused_parties(items: list[AccusedParty]) -> list[dict[str, str | None]]:
+    return [item.model_dump() for item in items]
+
+
+def _serialize_witnesses(items: list[ComplaintWitness]) -> list[dict[str, str]]:
+    return [item.model_dump() for item in items]
+
+
+def _resolve_accused_parties_for_render(complaint: Complaint) -> list[dict[str, str | None]]:
+    raw_parties = getattr(complaint, "accused_parties", None) or []
+    resolved: list[dict[str, str | None]] = []
+    for item in raw_parties:
+        first_name = str(item.get("first_name") or "").strip()
+        last_name_raw = item.get("last_name")
+        last_name = str(last_name_raw).strip() if last_name_raw else None
+        address_raw = item.get("address")
+        address = str(address_raw).strip() if address_raw else None
+        full_name = _format_party_full_name(first_name, last_name)
+        if full_name:
+            resolved.append({"full_name": full_name, "address": address})
+    if not resolved and complaint.accused_name and complaint.accused_name != DEFAULT_ACCUSED_NAME:
+        resolved.append(
+            {
+                "full_name": complaint.accused_name,
+                "address": complaint.accused_address,
+            }
+        )
+    return resolved
+
+
+def _resolve_witnesses_for_render(complaint: Complaint) -> list[dict[str, str]]:
+    raw_witnesses = getattr(complaint, "witnesses", None) or []
+    resolved: list[dict[str, str]] = []
+    for item in raw_witnesses:
+        full_name = _format_party_full_name(
+            str(item.get("first_name") or ""),
+            item.get("last_name"),
+        )
+        if full_name:
+            resolved.append({"full_name": full_name})
+    return resolved
+
+
 def create_draft_complaint(
     *,
     session: Session,
@@ -205,6 +505,14 @@ def create_draft_complaint(
 ) -> Complaint:
     """Create a mutable BORRADOR complaint for the authenticated citizen."""
     _get_category_or_404(session, payload.offense_category_id)
+    serialized_accused = _serialize_accused_parties(payload.accused_parties)
+    serialized_witnesses = _serialize_witnesses(payload.witnesses)
+    if serialized_accused:
+        accused_name, accused_address = _derive_legacy_accused_fields(serialized_accused)
+    else:
+        accused_name = payload.accused_name
+        accused_address = payload.accused_address
+
     complaint = Complaint(
         user_id=current_user.id,
         offense_category_id=payload.offense_category_id,
@@ -212,6 +520,12 @@ def create_draft_complaint(
         incident_address=payload.incident_address,
         latitude=payload.latitude,
         longitude=payload.longitude,
+        accused_name=accused_name,
+        accused_address=accused_address,
+        accused_parties=serialized_accused,
+        witnesses=serialized_witnesses,
+        target_authority=payload.target_authority,
+        animal_description=payload.animal_description,
         description=payload.description,
         status=ComplaintStatus.BORRADOR,
         is_immutable=False,
@@ -273,10 +587,27 @@ def update_draft_complaint(
     ):
         _get_category_or_404(session, payload.offense_category_id)
 
-    updates = {
-        field_name: getattr(payload, field_name)
-        for field_name in payload.model_fields_set
-    }
+    updates: dict[str, object] = {}
+    for field_name in payload.model_fields_set:
+        if field_name == "accused_parties" and payload.accused_parties is not None:
+            updates["accused_parties"] = _serialize_accused_parties(payload.accused_parties)
+        elif field_name == "witnesses" and payload.witnesses is not None:
+            updates["witnesses"] = _serialize_witnesses(payload.witnesses)
+        else:
+            updates[field_name] = getattr(payload, field_name)
+
+    if "accused_parties" in updates:
+        parties_list = updates["accused_parties"]
+        assert isinstance(parties_list, list)
+        if parties_list:
+            derived_name, derived_addr = _derive_legacy_accused_fields(parties_list)
+            updates["accused_name"] = derived_name
+            updates["accused_address"] = derived_addr
+        else:
+            if "accused_name" not in payload.model_fields_set:
+                updates["accused_name"] = DEFAULT_ACCUSED_NAME
+            if "accused_address" not in payload.model_fields_set:
+                updates["accused_address"] = None
     update_result = session.execute(
         sa.update(Complaint)
         .where(
@@ -507,6 +838,13 @@ def _format_utc(value: datetime | None, fallback: str) -> str:
     return normalized.strftime("%Y-%m-%d %H:%M UTC")
 
 
+def _format_utc_date(value: datetime | None, fallback: str) -> str:
+    if value is None:
+        return fallback
+    normalized = value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+    return normalized.strftime("%Y-%m-%d")
+
+
 class _RestrictedURLFetcher:
     """Callable URL fetcher allowing only safe base64 image data URIs inside WeasyPrint."""
 
@@ -549,6 +887,86 @@ def _wrap_pdf_lines(raw_lines: list[str], width: int = 84) -> list[str]:
     return wrapped
 
 
+def _format_spanish_long_date(value: date | datetime | None, fallback: str = "") -> str:
+    if value is None:
+        return fallback
+    if isinstance(value, datetime):
+        normalized = value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+        local_date = normalized.astimezone(_BOLIVIA_TZ).date()
+    else:
+        local_date = value
+    month_name = _SPANISH_MONTHS[local_date.month - 1]
+    return f"{local_date.day} de {month_name} de {local_date.year}"
+
+
+def _format_ci_display(ci_number: str | None) -> str:
+    cleaned = (ci_number or "").strip()
+    if not cleaned:
+        return "No registrado"
+    match = _CI_EXT_RE.fullmatch(cleaned)
+    if match:
+        number_part = match.group(1).strip()
+        ext_part = match.group(2).upper()
+        if number_part:
+            return f"{number_part} - {ext_part}"
+    return cleaned
+
+
+def _resolve_offense_legal_labels(category: OffenseCategory) -> tuple[str, str]:
+    if category.main_type == OffenseMainType.MALTRATO:
+        return "TRATOS CRUELES", "Art. 350 bis"
+    if "consecuencia" in category.subtype_name.lower():
+        return "BIOCIDIO", "Art. 350 bis, parágrafo III, y Art. 350 ter"
+    return "BIOCIDIO", "Art. 350 ter"
+
+
+def _build_otrosies(
+    *,
+    complaint: Complaint,
+    witnesses: list[dict[str, str]],
+) -> list[dict[str, object]]:
+    otrosies: list[dict[str, object]] = []
+    if complaint.evidences:
+        otrosies.append(
+            {
+                "number": len(otrosies) + 1,
+                "kind": "EVIDENCE",
+                "title": "PRUEBA DOCUMENTAL Y MATERIAL",
+                "count": len(complaint.evidences),
+            }
+        )
+    if witnesses:
+        otrosies.append(
+            {
+                "number": len(otrosies) + 1,
+                "kind": "WITNESSES",
+                "title": "TESTIGOS",
+                "items": witnesses,
+            }
+        )
+    otrosies.append(
+        {
+            "number": len(otrosies) + 1,
+            "kind": "AFFIDAVIT",
+            "title": "DECLARACIÓN JURADA DE VERACIDAD",
+        }
+    )
+    return otrosies
+
+
+def _format_accused_petitorio_text(accused_parties: list[dict[str, str | None]]) -> str:
+    if not accused_parties:
+        return "autor o autores por identificar"
+    names = [str(item["full_name"]).strip() for item in accused_parties if item.get("full_name")]
+    if not names:
+        return "autor o autores por identificar"
+    if len(names) == 1:
+        return names[0]
+    if len(names) == 2:
+        return f"{names[0]} y {names[1]}"
+    return f"{', '.join(names[:-1])} y {names[-1]}"
+
+
 def _build_minimal_pdf_bytes(
     *,
     tracking_code: str,
@@ -556,31 +974,122 @@ def _build_minimal_pdf_bytes(
     complaint: Complaint,
     category: OffenseCategory,
 ) -> bytes:
-    """Generate a valid PDF fallback including legal basis, facts, and photo annex metadata."""
+    """Generate a valid PDF fallback matching the formal complaint document layout."""
+    _ = tracking_code  # Keep signature compatibility; tracking code is omitted from body.
+    authority_header = (
+        _TARGET_AUTHORITY_RECIPIENTS.get(complaint.target_authority)
+        if complaint.target_authority is not None
+        else None
+    ) or _PENDING_AUTHORITY_RECIPIENT
+    accused_parties = _resolve_accused_parties_for_render(complaint)
+    witnesses = _resolve_witnesses_for_render(complaint)
+    otrosies = _build_otrosies(complaint=complaint, witnesses=witnesses)
+    offense_crime_label, penal_article_label = _resolve_offense_legal_labels(category)
+    ci_display = _format_ci_display(owner.ci_number)
+    incident_date_long = _format_spanish_long_date(complaint.incident_date)
+    document_date_long = _format_spanish_long_date(complaint.submitted_at or utc_now())
+    accused_petitorio_text = _format_accused_petitorio_text(accused_parties)
+    otrosies_heading = "Otrosí. -" if len(otrosies) == 1 else "Otrosíes. -"
+
     raw_lines = [
-        "SOS ANIMAL - SUCRE, BOLIVIA",
-        "DOCUMENTO DE DENUNCIA",
-        f"Codigo de referencia: {tracking_code}",
-        f"Fecha de emision: {_format_utc(complaint.submitted_at, 'Pendiente de envio definitivo')}",
-        f"Denunciante: {owner.full_name} (CI: {owner.ci_number or 'N/A'})",
-        f"Telefono: {owner.phone or 'N/A'} | Domicilio: {owner.address or 'N/A'}",
-        f"Tipificacion: {category.main_type.value} - {category.subtype_name}",
-        f"Fundamento legal: {category.legal_basis}",
-        f"Lugar del hecho: {complaint.incident_address}",
-        f"Fecha del hecho: {_format_utc(complaint.incident_date, '')}",
+        authority_header,
+        f"Denuncia por {offense_crime_label}",
+        otrosies_heading,
+        (
+            f"{owner.full_name}, mayor de edad, con cédula de identidad N° {ci_display}, "
+            f"vecino(a) de esta ciudad, con domicilio real en {owner.address or 'No registrado'}, "
+            "y hábil por derecho, presentándome ante su autoridad con respeto expongo y pido:"
+        ),
+        "I. RELACIÓN FÁCTICA. -",
+        complaint.description,
+        f"El hecho se produjo en fecha {incident_date_long} en {complaint.incident_address}.",
     ]
     if complaint.latitude is not None and complaint.longitude is not None:
-        raw_lines.append(f"Coordenadas GPS: {complaint.latitude}, {complaint.longitude}")
-    raw_lines.append("Relato de los hechos:")
-    raw_lines.append(complaint.description)
-    raw_lines.append(f"Fotografias adjuntas ({len(complaint.evidences)}):")
+        raw_lines.append(
+            f"Coordenadas GPS de referencia: Latitud {complaint.latitude}, "
+            f"Longitud {complaint.longitude}."
+        )
+
+    raw_lines.extend(
+        [
+            "II. ANIMAL(ES) AFECTADO(S). -",
+            complaint.animal_description or "No especificado.",
+            "III. PRESUNTO RESPONSABLE. -",
+        ]
+    )
+    if accused_parties:
+        for idx, person in enumerate(accused_parties, start=1):
+            addr_part = (
+                f", con domicilio en {person['address']}"
+                if person.get("address")
+                else ", con domicilio desconocido"
+            )
+            raw_lines.append(f"{idx}. {person['full_name']}{addr_part}.")
+    else:
+        raw_lines.append("Autor o autores por identificar.")
+
+    raw_lines.append("IV. FUNDAMENTACIÓN LEGAL. -")
+    raw_lines.extend(
+        paragraph.strip() for paragraph in category.legal_basis.split("\n\n") if paragraph.strip()
+    )
+
+    raw_lines.extend(
+        [
+            "V. PETITORIO. -",
+            (
+                "Por lo expuesto y al amparo de los Arts. 284 y 285 del Código de Procedimiento "
+                "Penal y del Art. 5, parágrafo I, inciso d, de la Ley N° 700, formulo DENUNCIA "
+                f"en contra de {accused_petitorio_text} por el presunto delito de "
+                f"{offense_crime_label}, tipificado y sancionado por el {penal_article_label} del "
+                "Código Penal, solicitando a su autoridad admitir la presente denuncia y disponer "
+                "el inicio de la investigación."
+            ),
+            "Justicia",
+        ]
+    )
+
+    for otrosi in otrosies:
+        kind = otrosi["kind"]
+        num = otrosi["number"]
+        title = otrosi["title"]
+        if kind == "EVIDENCE":
+            raw_lines.append(
+                f"Otrosí {num} ({title}). - Me permito adjuntar {otrosi['count']} fotografía(s) "
+                "del hecho descrito (ver Anexo Fotográfico)."
+            )
+        elif kind == "WITNESSES":
+            raw_lines.append(
+                f"Otrosí {num} ({title}). - Conforme a ley, ofrezco en calidad de testigo(s) a:"
+            )
+            witness_items = otrosi["items"]
+            assert isinstance(witness_items, list)
+            for witness in witness_items:
+                raw_lines.append(
+                    f"- {witness['full_name']}, vecino(a) de esta ciudad y hábil por derecho."
+                )
+        else:
+            raw_lines.append(
+                f"Otrosí {num} ({title}). - Declaro bajo juramento que los hechos descritos "
+                "corresponden a lo que personalmente observé, asumiendo las responsabilidades que "
+                "la ley establece en caso de denuncia falsa."
+            )
+
+    raw_lines.extend(
+        [
+            f"Sucre, {document_date_long}.",
+            owner.full_name,
+            f"C.I. N° {ci_display}",
+            "DENUNCIANTE",
+        ]
+    )
+
     if complaint.evidences:
         raw_lines.append("ANEXO FOTOGRAFICO")
         for idx, item in enumerate(complaint.evidences, start=1):
             raw_lines.append(f"- Fotografia {idx}: {item.object_key} ({item.mime_type})")
 
-    all_lines = _wrap_pdf_lines(raw_lines)
-    lines_per_page = 42
+    all_lines = _wrap_pdf_lines(raw_lines, width=80)
+    lines_per_page = 48
     pages = [
         all_lines[idx : idx + lines_per_page]
         for idx in range(0, max(1, len(all_lines)), lines_per_page)
@@ -599,7 +1108,7 @@ def _build_minimal_pdf_bytes(
     for idx, page_lines in enumerate(pages):
         page_num = 4 + idx * 2
         content_num = 5 + idx * 2
-        ops = ["BT", "/F1 10 Tf", "50 750 Td", "15 TL"]
+        ops = ["BT", "/F1 10 Tf", "99 836 Td", "15 TL"]
         for line_idx, line in enumerate(page_lines):
             prefix = "" if line_idx == 0 else "T* "
             ops.append(f"{prefix}({_escape_pdf_text(line)}) Tj")
@@ -608,7 +1117,7 @@ def _build_minimal_pdf_bytes(
         objects.append(
             (
                 f"{page_num} 0 obj\n"
-                f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 935] "
                 f"/Resources << /Font << /F1 3 0 R >> >> /Contents {content_num} 0 R >>\n"
                 f"endobj\n"
             ).encode("ascii")
@@ -685,21 +1194,41 @@ def render_complaint_html(
         session, complaint.offense_category_id
     )
     photo_annex = _build_photo_annex_items(complaint=complaint, s3_client=s3_client)
+    authority_header = (
+        _TARGET_AUTHORITY_RECIPIENTS.get(complaint.target_authority)
+        if complaint.target_authority is not None
+        else None
+    ) or _PENDING_AUTHORITY_RECIPIENT
+    accused_parties = _resolve_accused_parties_for_render(complaint)
+    witnesses = _resolve_witnesses_for_render(complaint)
+    otrosies = _build_otrosies(complaint=complaint, witnesses=witnesses)
+    offense_crime_label, penal_article_label = _resolve_offense_legal_labels(category)
+    legal_basis_paragraphs = [
+        paragraph.strip() for paragraph in category.legal_basis.split("\n\n") if paragraph.strip()
+    ]
+
     template = _JINJA_ENV.get_template("complaint_pdf.html")
     return template.render(
-        tracking_code=complaint.tracking_code or "BORRADOR (SIN CÓDIGO ASIGNADO)",
-        submitted_at=_format_utc(complaint.submitted_at, "Pendiente de envío definitivo"),
+        authority_header=authority_header,
+        offense_crime_label=offense_crime_label,
+        penal_article_label=penal_article_label,
+        otrosies_heading="Otrosí. -" if len(otrosies) == 1 else "Otrosíes. -",
         full_name=owner.full_name,
-        ci_number=owner.ci_number or "No registrado",
-        phone=owner.phone or "No registrado",
+        ci_display=_format_ci_display(owner.ci_number),
         address=owner.address or "No registrado",
         main_type=category.main_type.value,
         subtype_name=category.subtype_name,
         legal_basis=category.legal_basis,
-        incident_date=_format_utc(complaint.incident_date, ""),
+        legal_basis_paragraphs=legal_basis_paragraphs,
+        incident_date_long=_format_spanish_long_date(complaint.incident_date),
         incident_address=complaint.incident_address,
         latitude=complaint.latitude,
         longitude=complaint.longitude,
+        accused_parties=accused_parties,
+        accused_petitorio_text=_format_accused_petitorio_text(accused_parties),
+        animal_description=complaint.animal_description or "No especificado.",
+        otrosies=otrosies,
+        document_date_long=_format_spanish_long_date(complaint.submitted_at or utc_now()),
         description=complaint.description,
         evidences=[
             {
@@ -772,7 +1301,7 @@ def get_complaint_preview(
     complaint_id: uuid.UUID,
     s3_client: S3DocumentClientProtocol | None = None,
 ) -> tuple[Complaint, str]:
-    """Return Step 3 HTML preview of Documento de Denuncia with embedded photo annex."""
+    """Return Step 4/5 HTML preview of Documento de Denuncia with embedded photo annex."""
     complaint = _get_complaint_or_404(session, complaint_id)
     _ensure_complaint_read_access(complaint, current_user)
     owner = session.get(User, complaint.user_id)
@@ -824,7 +1353,7 @@ def submit_complaint(
     complaint_id: uuid.UUID,
     s3_client: S3DocumentClientProtocol,
 ) -> Complaint:
-    """Validate profile and 1-3 photos, freeze complaint, and upload PDF to MinIO."""
+    """Validate profile, authority, animal details, and 0-3 photos; freeze and upload PDF."""
     complaint = _get_complaint_or_404(session, complaint_id)
     _ensure_complaint_owner(complaint, current_user)
     _ensure_mutable_draft(complaint)
@@ -834,7 +1363,6 @@ def submit_complaint(
         for field_name, value in (
             ("full_name", current_user.full_name),
             ("ci_number", current_user.ci_number),
-            ("phone", current_user.phone),
             ("address", current_user.address),
         )
         if not value or not value.strip()
@@ -848,13 +1376,31 @@ def submit_complaint(
             ),
         )
 
-    photo_count = len(complaint.evidences)
-    if photo_count < MIN_PHOTOS_PER_COMPLAINT or photo_count > MAX_PHOTOS_PER_COMPLAINT:
+    if complaint.target_authority is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
-                f"Attach between {MIN_PHOTOS_PER_COMPLAINT} and "
-                f"{MAX_PHOTOS_PER_COMPLAINT} photographs before submitting the complaint."
+                "Select a target authority (FISCALIA or FELCDA) before submitting the complaint."
+            ),
+        )
+
+    meaningful_animal_desc = " ".join((complaint.animal_description or "").split())
+    if len(meaningful_animal_desc) < 15:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "Complete the affected animal description (at least 15 characters) before "
+                "submitting the complaint."
+            ),
+        )
+
+    photo_count = len(complaint.evidences)
+    if photo_count > MAX_PHOTOS_PER_COMPLAINT:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Attach at most {MAX_PHOTOS_PER_COMPLAINT} photographs before submitting "
+                "the complaint."
             ),
         )
 

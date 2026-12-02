@@ -328,7 +328,7 @@ export default function AuthLoginIsland() {
           <p className="mt-2 text-sm leading-relaxed text-text-secondary">
             En pocos pasos podrás tipificar hechos de maltrato animal (Art. 350 bis) o biocidio
             (Art. 350 ter), adjuntar pruebas y generar tu <strong>Documento de Denuncia</strong> en
-            PDF para Fiscalía, POFOMA o CEMZOO.
+            PDF para Fiscalía o FELCDA.
           </p>
         </div>
 

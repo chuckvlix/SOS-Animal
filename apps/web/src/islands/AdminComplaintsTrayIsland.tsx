@@ -21,6 +21,7 @@ import {
 import {
   COMPLAINT_STATUS_META,
   OFFENSE_MAIN_TYPE_META,
+  formatDateOnlyDisplay,
   formatDateTimeDisplay,
   openPresignedPdfDownload,
 } from "../services/complaintLabels";
@@ -804,7 +805,7 @@ export default function AdminComplaintsTrayIsland() {
                 <div>
                   <dt className="font-semibold text-text-secondary">Fecha del hecho</dt>
                   <dd className="tabular-nums m-0 mt-0.5 font-medium text-text-primary">
-                    {formatDateTimeDisplay(selectedComplaint.incident_date)}
+                    {formatDateOnlyDisplay(selectedComplaint.incident_date)}
                   </dd>
                 </div>
                 <div>

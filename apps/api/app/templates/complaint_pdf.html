@@ -2,108 +2,128 @@
 <html lang="es">
   <head>
     <meta charset="utf-8" />
-    <title>Documento de Denuncia — {{ tracking_code }}</title>
+    <title>Documento de Denuncia</title>
     <style>
       @page {
-        size: letter;
-        margin: 2cm 2cm 2.2cm 2cm;
+        size: 21.6cm 33cm;
+        margin: 3.5cm 2cm 2cm 3.5cm;
       }
 
       body {
-        font-family: "Inter", "Helvetica Neue", Arial, sans-serif;
-        color: #0f172a;
-        font-size: 11pt;
-        line-height: 1.5;
+        font-family: "Times New Roman", "Liberation Serif", Georgia, serif;
+        color: #111827;
+        font-size: 11.5pt;
+        line-height: 1.55;
+        margin: 0;
+        text-align: justify;
+      }
+
+      .authority-header {
+        font-weight: 700;
+        text-transform: uppercase;
+        text-align: left;
+        margin: 0 0 14px 0;
+      }
+
+      .suma-block {
+        text-align: right;
+        margin: 0 0 18px 0;
+      }
+
+      .suma-title {
+        font-weight: 700;
+        margin: 0 0 4px 0;
+      }
+
+      .otrosies-heading {
+        font-weight: 700;
         margin: 0;
       }
 
-      .header {
-        border-bottom: 2px solid #5b21b6;
-        padding-bottom: 12px;
-        margin-bottom: 20px;
-      }
-
-      .brand {
-        font-size: 10pt;
-        font-weight: 700;
-        color: #5b21b6;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-      }
-
-      h1 {
-        font-size: 18pt;
-        margin: 6px 0 4px 0;
-        color: #0f172a;
-      }
-
-      .meta-row {
-        font-size: 10pt;
-        color: #475569;
-        font-variant-numeric: tabular-nums;
+      p {
+        margin: 0 0 12px 0;
       }
 
       .section {
-        margin-bottom: 16px;
+        margin-top: 16px;
+        margin-bottom: 12px;
       }
 
       .section-title {
-        font-size: 11pt;
+        font-size: 11.5pt;
         font-weight: 700;
-        color: #5b21b6;
-        border-bottom: 1px solid #e2e8f0;
-        padding-bottom: 4px;
-        margin-bottom: 8px;
-        text-transform: uppercase;
+        margin: 0 0 8px 0;
+        text-align: left;
       }
 
-      .legal-box {
-        background-color: #f3e8ff;
-        border-left: 4px solid #5b21b6;
-        padding: 10px 12px;
-        font-size: 10pt;
-      }
-
-      .field-grid {
-        width: 100%;
-        border-collapse: collapse;
-      }
-
-      .field-grid td {
-        padding: 4px 8px 4px 0;
-        vertical-align: top;
-      }
-
-      .label {
-        font-weight: 600;
-        color: #475569;
-        width: 180px;
-      }
-
-      .description-text {
+      .preserve-text {
         white-space: pre-wrap;
         word-break: break-word;
-        margin-top: 8px;
       }
 
-      .footer {
-        margin-top: 28px;
-        padding-top: 10px;
-        border-top: 1px solid #e2e8f0;
-        font-size: 9pt;
-        color: #475569;
+      .party-list {
+        margin: 0 0 10px 0;
+        padding-left: 22px;
+      }
+
+      .party-list li {
+        margin-bottom: 4px;
+      }
+
+      .justice-line {
+        font-weight: 700;
+        text-align: center;
+        margin: 18px 0;
+      }
+
+      .otrosi-block {
+        margin-bottom: 12px;
+      }
+
+      .date-line {
+        text-align: right;
+        margin: 24px 0 44px 0;
+      }
+
+      .signature-block {
+        text-align: center;
+        margin-top: 12px;
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+
+      .signature-line {
+        display: inline-block;
+        min-width: 240px;
+        border-top: 1px solid #111827;
+        padding-top: 6px;
+      }
+
+      .signature-name {
+        font-weight: 700;
+        margin: 0;
+      }
+
+      .signature-ci {
+        margin: 2px 0 0 0;
+      }
+
+      .signature-role {
+        font-weight: 700;
+        margin: 2px 0 0 0;
       }
 
       .photo-annex {
         page-break-before: always;
         break-before: page;
-        margin-top: 8px;
+        margin-top: 6px;
       }
 
       .annex-subtitle {
-        font-size: 10pt;
-        color: #475569;
+        font-size: 10.5pt;
+        color: #374151;
         margin: 0 0 14px 0;
+        text-align: left;
       }
 
       .photo-card {
@@ -128,110 +148,138 @@
 
       .photo-caption {
         margin-top: 8px;
-        font-size: 9pt;
+        font-size: 9.5pt;
         color: #475569;
         text-align: center;
       }
     </style>
   </head>
   <body>
-    <header class="header">
-      <div class="brand">SOS Animal — Sucre, Bolivia</div>
-      <h1>DOCUMENTO DE DENUNCIA</h1>
-      <div class="meta-row">
-        Código de referencia: <strong>{{ tracking_code }}</strong> · Fecha de emisión: {{ submitted_at }}
+    <header>
+      <p class="authority-header">{{ authority_header }}</p>
+      <div class="suma-block">
+        <p class="suma-title">Denuncia por {{ offense_crime_label }}</p>
+        <p class="otrosies-heading">{{ otrosies_heading }}</p>
       </div>
     </header>
 
+    <p>
+      <strong>{{ full_name }}</strong>, mayor de edad, con cédula de identidad N°
+      <strong>{{ ci_display }}</strong>, vecino(a) de esta ciudad, con domicilio real en
+      <strong>{{ address }}</strong>, y hábil por derecho, presentándome ante su autoridad con
+      respeto expongo y pido:
+    </p>
+
     <section class="section">
-      <div class="section-title">I. Autoridades Destinatarias</div>
+      <h2 class="section-title">I. RELACIÓN FÁCTICA. -</h2>
+      <p class="preserve-text">{{ description }}</p>
       <p>
-        Señores: Ministerio Público (Fiscalía de Materia), Policía Boliviana — POFOMA,
-        Centro Municipal de Zoonosis de Sucre (CEMZOO) y Gobierno Autónomo Municipal de Sucre.
+        El hecho se produjo en fecha <strong>{{ incident_date_long }}</strong> en
+        <strong>{{ incident_address }}</strong>.
       </p>
-    </section>
-
-    <section class="section">
-      <div class="section-title">II. Datos de la Persona Denunciante</div>
-      <table class="field-grid">
-        <tr>
-          <td class="label">Nombre completo:</td>
-          <td>{{ full_name }}</td>
-        </tr>
-        <tr>
-          <td class="label">Cédula de Identidad:</td>
-          <td>{{ ci_number }}</td>
-        </tr>
-        <tr>
-          <td class="label">Teléfono de contacto:</td>
-          <td>{{ phone }}</td>
-        </tr>
-        <tr>
-          <td class="label">Domicilio real:</td>
-          <td>{{ address }}</td>
-        </tr>
-      </table>
-    </section>
-
-    <section class="section">
-      <div class="section-title">III. Tipificación y Fundamento Legal</div>
-      <table class="field-grid">
-        <tr>
-          <td class="label">Tipo de hecho:</td>
-          <td>{{ main_type }} — {{ subtype_name }}</td>
-        </tr>
-      </table>
-      <div class="legal-box">{{ legal_basis }}</div>
-    </section>
-
-    <section class="section">
-      <div class="section-title">IV. Relato Circunstanciado del Hecho</div>
-      <table class="field-grid">
-        <tr>
-          <td class="label">Fecha y hora del hecho:</td>
-          <td>{{ incident_date }}</td>
-        </tr>
-        <tr>
-          <td class="label">Ubicación del hecho:</td>
-          <td>{{ incident_address }}</td>
-        </tr>
-        {% if latitude is not none and longitude is not none %}
-        <tr>
-          <td class="label">Coordenadas GPS:</td>
-          <td>{{ latitude }}, {{ longitude }}</td>
-        </tr>
-        {% endif %}
-      </table>
-      <p class="description-text">{{ description }}</p>
-    </section>
-
-    <section class="section">
-      <div class="section-title">V. Anexo Fotográfico Adjunto</div>
-      {% if evidences %}
+      {% if latitude is not none and longitude is not none %}
       <p>
-        Se adjuntan <strong>{{ evidences|length }}</strong> fotografía(s) como respaldo visual en
-        el Anexo Fotográfico de la última página de este documento:
+        Coordenadas GPS de referencia: Latitud <strong>{{ latitude }}</strong>, Longitud
+        <strong>{{ longitude }}</strong>.
       </p>
-      <ul>
-        {% for evidence in evidences %}
-        <li>Fotografía {{ loop.index }} — {{ evidence.object_key }} ({{ evidence.mime_type }})</li>
-        {% endfor %}
-      </ul>
-      {% else %}
-      <p>Sin fotografías adjuntas al momento del registro.</p>
       {% endif %}
     </section>
 
-    <footer class="footer">
-      Documento de Denuncia generado por la plataforma ciudadana SOS Animal (Sucre, Bolivia).
-      No constituye patrocinio de abogado ni sustituye la recepción formal de la autoridad competente.
-    </footer>
+    <section class="section">
+      <h2 class="section-title">II. ANIMAL(ES) AFECTADO(S). -</h2>
+      <p class="preserve-text">{{ animal_description }}</p>
+    </section>
+
+    <section class="section">
+      <h2 class="section-title">III. PRESUNTO RESPONSABLE. -</h2>
+      {% if accused_parties %}
+        {% if accused_parties|length == 1 %}
+          {% set person = accused_parties[0] %}
+          <p>
+            <strong>{{ person.full_name }}</strong>{% if person.address %}, con domicilio en {{ person.address }}{% else %}, con domicilio desconocido{% endif %}.
+          </p>
+        {% else %}
+          <ol class="party-list">
+            {% for person in accused_parties %}
+            <li>
+              <strong>{{ person.full_name }}</strong>{% if person.address %}, con domicilio en {{ person.address }}{% else %}, con domicilio desconocido{% endif %}.
+            </li>
+            {% endfor %}
+          </ol>
+        {% endif %}
+      {% else %}
+      <p>Autor o autores por identificar.</p>
+      {% endif %}
+    </section>
+
+    <section class="section">
+      <h2 class="section-title">IV. FUNDAMENTACIÓN LEGAL. -</h2>
+      {% if legal_basis_paragraphs %}
+        {% for paragraph in legal_basis_paragraphs %}
+        <p>{{ paragraph }}</p>
+        {% endfor %}
+      {% else %}
+        <p>{{ legal_basis }}</p>
+      {% endif %}
+    </section>
+
+    <section class="section">
+      <h2 class="section-title">V. PETITORIO. -</h2>
+      <p>
+        Por lo expuesto y al amparo de los Arts. 284 y 285 del Código de Procedimiento Penal y del
+        Art. 5, parágrafo I, inciso d, de la Ley N° 700, formulo <strong>DENUNCIA</strong> en contra
+        de <strong>{{ accused_petitorio_text }}</strong> por el presunto delito de
+        <strong>{{ offense_crime_label }}</strong>, tipificado y sancionado por el
+        <strong>{{ penal_article_label }} del Código Penal</strong>, solicitando a su autoridad
+        admitir la presente denuncia y disponer el inicio de la investigación.
+      </p>
+      <p class="justice-line">Justicia</p>
+    </section>
+
+    <section class="section">
+      {% for otrosi in otrosies %}
+        <div class="otrosi-block">
+          {% if otrosi.kind == "EVIDENCE" %}
+          <p>
+            <strong>Otrosí {{ otrosi.number }} ({{ otrosi.title }}). -</strong> Me permito adjuntar
+            {{ otrosi.count }} fotografía(s) del hecho descrito (ver Anexo Fotográfico).
+          </p>
+          {% elif otrosi.kind == "WITNESSES" %}
+          <p>
+            <strong>Otrosí {{ otrosi.number }} ({{ otrosi.title }}). -</strong> Conforme a ley,
+            ofrezco en calidad de testigo(s) a:
+          </p>
+          <ul class="party-list">
+            {% for witness in otrosi["items"] %}
+            <li>{{ witness.full_name }}, vecino(a) de esta ciudad y hábil por derecho.</li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <p>
+            <strong>Otrosí {{ otrosi.number }} ({{ otrosi.title }}). -</strong> Declaro bajo
+            juramento que los hechos descritos corresponden a lo que personalmente observé,
+            asumiendo las responsabilidades que la ley establece en caso de denuncia falsa.
+          </p>
+          {% endif %}
+        </div>
+      {% endfor %}
+    </section>
+
+    <p class="date-line">Sucre, {{ document_date_long }}.</p>
+
+    <div class="signature-block">
+      <div class="signature-line">
+        <p class="signature-name">{{ full_name }}</p>
+        <p class="signature-ci">C.I. N° {{ ci_display }}</p>
+        <p class="signature-role">DENUNCIANTE</p>
+      </div>
+    </div>
 
     {% if photo_annex %}
     <section class="photo-annex">
-      <div class="section-title">VI. Anexo Fotográfico</div>
+      <h2 class="section-title">ANEXO FOTOGRÁFICO</h2>
       <p class="annex-subtitle">
-        Evidencias fotográficas integradas al Documento de Denuncia ({{ tracking_code }}).
+        Evidencias fotográficas adjuntas al hecho denunciado ({{ photo_annex|length }} imagen(es)).
       </p>
       {% for photo in photo_annex %}
       <figure class="photo-card">

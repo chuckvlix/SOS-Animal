@@ -20,6 +20,7 @@ import {
 import {
   COMPLAINT_STATUS_META,
   OFFENSE_MAIN_TYPE_META,
+  formatDateOnlyDisplay,
   formatDateTimeDisplay,
   openPresignedPdfDownload,
 } from "../services/complaintLabels";
@@ -408,7 +409,7 @@ export default function CitizenComplaintsIsland() {
                       <Calendar aria-hidden="true" className="h-3.5 w-3.5 text-primary" />
                       <span>
                         {isDraft
-                          ? `Hecho: ${formatDateTimeDisplay(complaint.incident_date)}`
+                          ? `Hecho: ${formatDateOnlyDisplay(complaint.incident_date)}`
                           : `Enviada: ${formatDateTimeDisplay(complaint.submitted_at)}`}
                       </span>
                     </span>

@@ -41,7 +41,7 @@ export const OFFICIAL_NORMS: readonly LegalDownload[] = [
     status: "available",
   },
   {
-    title: "Decreto Supremo N.º 4341: Reglamento Operativo de la Ley N.º 700 y Coordinación con POFOMA",
+    title: "Decreto Supremo N.º 4341: Reglamento Operativo de la Ley N.º 700 y Coordinación con FELCDA (antes POFOMA)",
     href: null,
     status: "pending",
   },

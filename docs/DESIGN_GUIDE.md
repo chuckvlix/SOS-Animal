@@ -94,11 +94,11 @@ Se combinan dos familias tipográficas gratuitas de Google Fonts para equilibrar
 La plataforma separa claramente la experiencia del **Portal Ciudadano** (`MainLayout.astro`, sin sidebar lateral) del **Panel Universitario de Administración** (`PanelLayout.astro`, con sidebar fijo a la izquierda exclusivo para el superadministrador `admin`).
 
 ### 4.1 Destinos de Navegación Global (Portal Ciudadano)
-1. **Inicio** (`Home` -> `/`): Portada informativa con acceso directo SOS, ruta digital de 4 pasos, servicios ciudadanos, marco jurídico y espacio abierto para sección de campañas UPDS (carrusel, galería u otro formato) y bloque opcional "Sobre nosotros".
+1. **Inicio** (`Home` -> `/`): Portada informativa con acceso directo SOS, ruta digital de 5 pasos, servicios ciudadanos, marco jurídico y espacio abierto para sección de campañas UPDS (carrusel, galería u otro formato) y bloque opcional "Sobre nosotros".
 2. **Centros de Atención** (`MapPin` -> `/centros-de-atencion`): Mapa interactivo con filtros (CEMZOO, clínicas 24h, urgencias) y cálculo de distancia.
 3. **Salud y Vacunas** (`Heart` -> `/salud-y-vacunas`): Página estática con calendario de vacunación recomendado para mascotas, importancia de controles de salud y fechas aproximadas de campañas municipales gratuitas de vacunación antirrábica y esterilización.
 4. **Normativa** (`Scale` -> `/normativa`): Página estática que unifica normativa vigente, derechos reconocidos, tenencia responsable, sanciones y descarga de leyes y fichas educativas.
-5. **Denunciar SOS** (`ShieldAlert` -> `/denunciar`): Asistente interactivo en **4 pasos** para generar el **Documento de Denuncia** en PDF con Anexo Fotográfico. Destacado con acento `--color-sos` (`#E11D48`).
+5. **Denunciar SOS** (`ShieldAlert` -> `/denunciar`): Asistente interactivo en **5 pasos** para generar el **Documento de Denuncia** en PDF con Anexo Fotográfico. Destacado con acento `--color-sos` (`#E11D48`).
 6. **Mis Denuncias** (`FileText` -> `/mis-denuncias`): Visible cuando el ciudadano cuenta con sesión autenticada activa; permite retomar borradores y descargar los PDFs generados.
 *(Nota de flexibilidad: El espacio institucional "Sobre nosotros" —explicando que la plataforma es iniciativa de la UPDS junto con nombres o contactos de los desarrolladores— puede implementarse como una pestaña/página independiente o como una sección al final de la landing principal `/`, según el criterio del responsable del módulo).*
 
@@ -108,9 +108,8 @@ La plataforma separa claramente la experiencia del **Portal Ciudadano** (`MainLa
 * **Vista Web / Escritorio (`>= 1024px`):**
   * **Barra Superior Fija (`sticky top-0`):** Contiene el logotipo `SOS Animal` (y opcionalmente el logo UPDS si se ubica en header), los enlaces informativos principales acompañados de sus **mismos íconos que en móvil** (`Inicio`, `Centros de Atención`, `Salud y Vacunas`, `Normativa`), el acceso condicional `Mis Denuncias` (con sesión activa), el botón explícito **`Cerrar sesión`** (con texto visible) y el botón destacado `Denunciar SOS`.
   * **Pie de Página Web (`WebFooter`):** Visible en escritorio (`>= 1024px`) con identidad de marca, respaldo/logo UPDS si se ubica aquí, insignia de jurisdicción (`Sucre, Bolivia`), enlaces de servicio público e instituciones receptoras.
-  * **En el Flujo de Denuncia (`/denunciar`, Layout de 2 Columnas `60% / 40%` en escritorio):**
-    * *Columna Izquierda:* Formulario interactivo paso a paso (4 pasos) dentro de una tarjeta blanca (`#FFFFFF`).
-    * *Columna Derecha (Sticky):* Panel superior con **Sustento Legal Detectado** (fondo `#F3E8FF`) y panel inferior con **Vista Previa en Vivo del Documento de Denuncia** (incluyendo miniaturas/conteo del Anexo Fotográfico).
+  * **En el Flujo de Denuncia (`/denunciar`):**
+    * *Todos los pasos (Columna única centrada):* Diseño uniforme sin bloques laterales de Sustento Legal ni Resumen; en el Paso 1 la **Ficha Jurídica** se muestra debajo de la selección de modalidad y antes del botón **Continuar**.
 * **Vista Móvil y Tablet (`< 1024px`):**
   * **Header Superior (`sticky top-0`):** Isotipo + nombre `SOS Animal` a la izquierda; controles de sesión (`Casos`, **`Cerrar sesión`**) a la derecha.
   * **Bottom Navigation Bar Fija:** 5 ítems fijos (`Inicio`, `Mapa`, botón central elevado `SOS`, `Salud`, `Leyes`).
@@ -140,12 +139,13 @@ La plataforma separa claramente la experiencia del **Portal Ciudadano** (`MainLa
    * **Botón Primario:** Fondo `#5B21B6`, texto `#FFFFFF`, peso `600`.
    * **Botón Secundario / Anterior:** Fondo `#F1F5F9` o `#FFFFFF` con borde `#E2E8F0`, texto `#0F172A`.
    * **Tarjetas de Selección Interactivas (Radio Cards):** En reposo llevan borde `1px solid #E2E8F0` y fondo `#FFFFFF`. Al seleccionarse, aplican borde `2px solid #5B21B6`, fondo `#F3E8FF` (o `#FFE4E6` / `#E11D48` para alertas de Biocidio).
-3. **Stepper de Progreso (Flujo Interactivo de 4 Pasos):**
-   * Dividir el proceso de denuncia en **4 pasos claros y ligeros** para evitar fatiga en el ciudadano:
-     1. `1. Tipificación` (Selección interactiva de `MALTRATO` o `BIOCIDIO` + Modalidad específica + visualización inmediata del fundamento legal)
-     2. `2. Hechos y Fotos` (Fecha/hora, dirección, pin opcional en mini-mapa Leaflet en Sucre, relato y subida de **1 a 3 fotografías** para el Anexo Fotográfico; guardado en `BORRADOR`)
-     3. `3. Denunciante y Revisión` (Datos obligatorios del denunciante —CI, teléfono y domicilio— y vista previa del Documento de Denuncia)
-     4. `4. Descarga de PDF` (Emisión inmutable `ENVIADA`, generación del PDF final con Anexo Fotográfico en la última hoja y descarga inmediata)
+3. **Stepper de Progreso (Flujo Interactivo de 5 Pasos):**
+   * Dividir el proceso de denuncia en **5 pasos claros y ligeros** para evitar fatiga en el ciudadano:
+     1. `1. Tipificación` (Selección interactiva de `MALTRATO` o `BIOCIDIO` + Modalidad específica + Ficha jurídica)
+     2. `2. Hechos` (Fecha aproximada, dirección, pin opcional en mini-mapa Leaflet, sección dinámica de denunciado(s), relato y descripción del animal; guardado en `BORRADOR`)
+     3. `3. Pruebas` (Testigos opcionales dinámicos y subida opcional de **hasta 3 fotografías** para el Anexo Fotográfico)
+     4. `4. Denunciante y Revisión` (`Nombre(s)`, `Apellido(s)`, `Nro. CI`, `Extensión`, `Domicilio`, elección de **Fiscalía** o **FELCDA** y vista previa del Documento de Denuncia)
+     5. `5. Emisión y Descarga` (Emisión inmutable `ENVIADA`, vista previa final, impresión, descarga del PDF y dirección presencial de la instancia elegida)
    * Estados del *Stepper*:
      * *Completado:* Fondo `#CCFBF1`, texto `#0F172A`, ícono check `#0D9488`.
      * *Activo:* Fondo `#5B21B6`, texto `#FFFFFF`.
@@ -180,6 +180,6 @@ Para alimentar la lógica dinámica del formulario y la generación automática 
 
 ### 6.3 Instituciones Destinatarias (Presentación Física del PDF)
 * Ministerio Público (Fiscalía de Materia)
-* Policía Boliviana — POFOMA (Policía Forestal y de Preservación del Medio Ambiente)
+* Policía Boliviana — FELCDA (Fuerza Especial de Lucha Contra Delitos Ambientales)
 * Centro Municipal de Zoonosis de Sucre (CEMZOO)
 * Gobierno Autónomo Municipal de Sucre (GAM Sucre)

@@ -204,7 +204,7 @@ def preview_complaint_document(
     session: SessionDep,
     s3_client: InternalS3Client,
 ) -> ComplaintPreviewResponse:
-    """Render Step 3 HTML preview of the Documento de Denuncia with photo annex."""
+    """Render Step 4/5 HTML preview of the Documento de Denuncia with photo annex."""
     complaint, html_preview = service.get_complaint_preview(
         session=session,
         current_user=current_user,

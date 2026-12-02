@@ -1,3 +1,4 @@
+import type { TargetAuthority } from "../types";
 import type { AttentionCenterItem } from "../types/centers";
 
 export const ATTENTION_CENTERS: readonly AttentionCenterItem[] = [
@@ -154,8 +155,8 @@ export const ATTENTION_CENTERS: readonly AttentionCenterItem[] = [
     actionGuide: "Presenta el Documento de Denuncia generado en SOS Animal (con el Anexo Fotográfico impreso), fotocopia de tu Cédula de Identidad y datos de testigos o ubicación del agresor.",
   },
   {
-    id: "felceda-pofoma",
-    name: "FELCEDA — POFOMA (Policía Boliviana)",
+    id: "felcda-sucre",
+    name: "FELCDA (Policía Boliviana)",
     section: "INSTITUCIONES_DENUNCIA",
     categoryLabel: "Policía Nacional · Unidad Especializada",
     badge: "Auxilio Inmediato y Flagrancia 24H",
@@ -174,11 +175,28 @@ export const ATTENTION_CENTERS: readonly AttentionCenterItem[] = [
       "Coordinación de decomiso preventivo y traslado con CEMZOO",
     ],
     photoUrl: "/images/centers/felceda-pofoma.webp",
-    photoAlt: "Frontis y oficina de atención de FELCEDA - POFOMA en la Estación Policial de Sucre",
-    specialNote: "Policía Forestal y Preservación del Medio Ambiente. Acude o llama al 110 si el hecho violento está ocurriendo en este momento.",
-    actionGuide: "En casos de flagrancia o agresión activa, llama de inmediato al 110. Si el hecho ya ocurrió, acude a la oficina con tu Documento de Denuncia impreso.",
+    photoAlt: "Frontis y oficina de atención de FELCDA en la Estación Policial de Sucre",
+    specialNote:
+      "Fuerza Especial de Lucha Contra Delitos Ambientales (FELCDA). Acude o llama al 110 si el hecho violento está ocurriendo en este momento.",
+    actionGuide:
+      "En casos de flagrancia o agresión activa, llama de inmediato al 110. Si el hecho ya ocurrió, acude a la oficina con tu Documento de Denuncia impreso.",
   },
 ];
+
+const AUTHORITY_CENTER_IDS: Record<TargetAuthority, string> = {
+  FISCALIA: "fiscalia-chuquisaca",
+  FELCDA: "felcda-sucre",
+};
+
+/**
+ * Returns the verified Sucre filing institution entry for the selected target authority.
+ */
+export function getFilingAuthorityCenter(
+  authority: TargetAuthority,
+): AttentionCenterItem | null {
+  const centerId = AUTHORITY_CENTER_IDS[authority];
+  return ATTENTION_CENTERS.find((item) => item.id === centerId) ?? null;
+}
 
 export const SUCRE_DEFAULT_COORDINATES: [number, number] = [-19.0425, -65.2595]; // Centro Histórico de Sucre
 

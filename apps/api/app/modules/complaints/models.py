@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 
 import sqlalchemy as sa
@@ -28,6 +28,13 @@ class EvidenceType(StrEnum):
     FOTO = "FOTO"
 
 
+class TargetAuthority(StrEnum):
+    """Receiving institution chosen by the citizen for filing the complaint."""
+
+    FISCALIA = "FISCALIA"
+    FELCDA = "FELCDA"
+
+
 class OffenseCategory(SQLModel, table=True):
     """Catalog of animal cruelty and biocidio modalities with legal basis."""
 
@@ -53,10 +60,26 @@ class Complaint(SQLModel, table=True):
     tracking_code: str | None = Field(default=None, unique=True, index=True, max_length=20)
     user_id: uuid.UUID = Field(foreign_key="users.id", index=True)
     offense_category_id: int = Field(foreign_key="offense_categories.id", index=True)
-    incident_date: datetime = Field(sa_type=sa.DateTime(timezone=True))
+    incident_date: date = Field(sa_type=sa.Date())
     incident_address: str = Field(max_length=255)
     latitude: float | None = Field(default=None)
     longitude: float | None = Field(default=None)
+    accused_name: str = Field(default="Autor o autores", max_length=200)
+    accused_address: str | None = Field(default=None, max_length=255)
+    accused_parties: list[dict[str, str | None]] = Field(
+        default_factory=list,
+        sa_type=sa.JSON(),
+    )
+    witnesses: list[dict[str, str]] = Field(
+        default_factory=list,
+        sa_type=sa.JSON(),
+    )
+    target_authority: TargetAuthority | None = Field(
+        default=None,
+        sa_type=str_enum_type(TargetAuthority),
+        index=True,
+    )
+    animal_description: str | None = Field(default=None, sa_type=sa.Text)
     description: str = Field(sa_type=sa.Text)
     status: ComplaintStatus = Field(
         default=ComplaintStatus.BORRADOR,

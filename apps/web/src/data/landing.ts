@@ -36,7 +36,7 @@ export const ABOUT_MISSION_CONTENT: AboutMissionContent = {
     "SOS Animal reúne orientación jurídica, educación preventiva en un espacio claro y un directorio georreferenciado de Zoonosis y centros veterinarios accesibles para toda la población.",
   points: [
     "Acceso inmediato a normativa, mapas y educación",
-    "Ruta guiada en 4 pasos para generar tu Documento de Denuncia",
+    "Ruta guiada en 5 pasos para generar tu Documento de Denuncia",
     "Red de Zoonosis (CEMZOO) y clínicas veterinarias",
     "Información sobre campañas de vacunación y esterilización",
   ],
@@ -59,35 +59,44 @@ export const COMPLAINT_PROCESS_STEPS: readonly ProcessStep[] = [
     stepNumber: "01",
     title: "Tipifica el caso",
     description:
-      "Elige entre Maltrato (Art. 350 bis) o Biocidio (Art. 350 ter) y vincula el sustento de la Ley N.º 700/2015.",
+      "Elige entre Maltrato (Art. 350 bis) o Biocidio (Art. 350 ter) y consulta la ficha jurídica correspondiente.",
     tag: "Paso 1",
     icon: "sos",
     accent: "sos",
   },
   {
     stepNumber: "02",
-    title: "Hechos y 1–3 fotos",
+    title: "Registra los hechos",
     description:
-      "Registra lugar, fecha, relato y adjunta entre 1 y 3 fotografías que formarán el Anexo Fotográfico.",
+      "Indica fecha, dirección, ubicación opcional en mapa, datos de denunciado(s), relato y descripción del animal.",
     tag: "Paso 2",
-    icon: "shield",
+    icon: "map",
     accent: "secondary",
   },
   {
     stepNumber: "03",
+    title: "Adjunta pruebas",
+    description:
+      "Incluye testigos opcionales y hasta 3 fotografías de respaldo para el Anexo Fotográfico.",
+    tag: "Paso 3",
+    icon: "shield",
+    accent: "secondary",
+  },
+  {
+    stepNumber: "04",
     title: "Tus datos y revisión",
     description:
-      "Completa tu identidad legal y revisa la vista previa oficial del Documento de Denuncia.",
-    tag: "Paso 3",
+      "Completa tu identidad, elige Fiscalía o FELCDA y revisa la vista previa oficial del documento.",
+    tag: "Paso 4",
     icon: "legal",
     accent: "primary",
   },
   {
-    stepNumber: "04",
-    title: "Descarga tu PDF",
+    stepNumber: "05",
+    title: "Imprime o descarga tu PDF",
     description:
-      "Emite tu Documento de Denuncia con código correlativo y descárgalo listo para presentar ante autoridades.",
-    tag: "Paso 4",
+      "Emite tu Documento de Denuncia, imprímelo o descárgalo y revisa dónde presentarlo presencialmente.",
+    tag: "Paso 5",
     icon: "cases",
     accent: "primary",
   },
