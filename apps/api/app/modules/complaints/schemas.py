@@ -4,7 +4,7 @@ import math
 import re
 import unicodedata
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
@@ -24,6 +24,7 @@ EVIDENCE_OBJECT_KEY_PATTERN = re.compile(
 )
 TRACKING_CODE_PATTERN = re.compile(r"^SOS-[0-9]{6}-[0-9]{4}$")
 DEFAULT_ACCUSED_NAME = "Autor o autores"
+_BOLIVIA_TZ = timezone(timedelta(hours=-4))
 
 
 def _strip_if_str(value: object) -> object:
@@ -69,11 +70,22 @@ def _clean_multiline_text(value: str, field_name: str, min_len: int, max_len: in
     return normalized
 
 
-def _normalize_incident_date(value: datetime) -> datetime:
-    normalized = value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
-    if normalized > utc_now():
+def _coerce_incident_date(value: object) -> object:
+    if isinstance(value, datetime):
+        normalized = (
+            value.replace(tzinfo=UTC).astimezone(_BOLIVIA_TZ)
+            if value.tzinfo is None
+            else value.astimezone(_BOLIVIA_TZ)
+        )
+        return normalized.date()
+    return value
+
+
+def _normalize_incident_date(value: date) -> date:
+    bolivia_today = utc_now().astimezone(_BOLIVIA_TZ).date()
+    if value > bolivia_today:
         raise ValueError("incident_date cannot be in the future.")
-    return normalized
+    return value
 
 
 def _normalize_accused_name(value: object) -> str:
@@ -99,21 +111,6 @@ def _normalize_optional_single_line(
         if not cleaned:
             return None
         return _clean_single_line_text(cleaned, field_name, 1, max_len)
-    raise ValueError(f"{field_name} must be a string.")
-
-
-def _normalize_optional_multiline(
-    value: object,
-    field_name: str,
-    max_len: int,
-) -> str | None:
-    if value is None:
-        return None
-    if isinstance(value, str):
-        cleaned = value.strip()
-        if not cleaned:
-            return None
-        return _clean_multiline_text(cleaned, field_name, 1, max_len)
     raise ValueError(f"{field_name} must be a string.")
 
 
@@ -195,7 +192,7 @@ class ComplaintCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     offense_category_id: StrictInt = Field(gt=0)
-    incident_date: datetime
+    incident_date: date
     incident_address: str = Field(min_length=5, max_length=255)
     latitude: float | None = Field(default=None, ge=-90.0, le=90.0, allow_inf_nan=False)
     longitude: float | None = Field(default=None, ge=-180.0, le=180.0, allow_inf_nan=False)
@@ -237,10 +234,16 @@ class ComplaintCreateRequest(BaseModel):
         """Reject boolean or non-finite coordinate inputs."""
         return _reject_bool_or_non_finite(value)
 
+    @field_validator("incident_date", mode="before")
+    @classmethod
+    def coerce_incident_date(cls, value: object) -> object:
+        """Convert datetime objects to Bolivia local date before date parsing."""
+        return _coerce_incident_date(value)
+
     @field_validator("incident_date")
     @classmethod
-    def validate_incident_date(cls, value: datetime) -> datetime:
-        """Ensure incident_date is UTC-normalized and not in the future."""
+    def validate_incident_date(cls, value: date) -> date:
+        """Ensure incident_date is not in the future in Bolivia local time."""
         return _normalize_incident_date(value)
 
     @field_validator("incident_address")
@@ -269,7 +272,7 @@ class ComplaintUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     offense_category_id: StrictInt | None = Field(default=None, gt=0)
-    incident_date: datetime | None = None
+    incident_date: date | None = None
     incident_address: str | None = Field(default=None, min_length=5, max_length=255)
     latitude: float | None = Field(default=None, ge=-90.0, le=90.0, allow_inf_nan=False)
     longitude: float | None = Field(default=None, ge=-180.0, le=180.0, allow_inf_nan=False)
@@ -313,10 +316,18 @@ class ComplaintUpdateRequest(BaseModel):
         """Reject boolean or non-finite coordinate inputs."""
         return _reject_bool_or_non_finite(value)
 
+    @field_validator("incident_date", mode="before")
+    @classmethod
+    def coerce_incident_date(cls, value: object) -> object:
+        """Convert datetime objects to Bolivia local date before date parsing."""
+        if value is None:
+            return None
+        return _coerce_incident_date(value)
+
     @field_validator("incident_date")
     @classmethod
-    def validate_incident_date(cls, value: datetime | None) -> datetime | None:
-        """Ensure optional incident_date is UTC-normalized and not in the future."""
+    def validate_incident_date(cls, value: date | None) -> date | None:
+        """Ensure optional incident_date is not in the future in Bolivia local time."""
         if value is None:
             return None
         return _normalize_incident_date(value)
@@ -424,7 +435,7 @@ class ComplaintRead(BaseModel):
     tracking_code: str | None
     user_id: uuid.UUID
     offense_category_id: int
-    incident_date: datetime
+    incident_date: date
     incident_address: str
     latitude: float | None
     longitude: float | None

@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 
 import sqlalchemy as sa
@@ -60,7 +60,7 @@ class Complaint(SQLModel, table=True):
     tracking_code: str | None = Field(default=None, unique=True, index=True, max_length=20)
     user_id: uuid.UUID = Field(foreign_key="users.id", index=True)
     offense_category_id: int = Field(foreign_key="offense_categories.id", index=True)
-    incident_date: datetime = Field(sa_type=sa.DateTime(timezone=True))
+    incident_date: date = Field(sa_type=sa.Date())
     incident_address: str = Field(max_length=255)
     latitude: float | None = Field(default=None)
     longitude: float | None = Field(default=None)

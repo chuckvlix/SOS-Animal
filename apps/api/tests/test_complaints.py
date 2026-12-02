@@ -5,7 +5,7 @@ import io
 import sys
 import threading
 from collections.abc import Generator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
@@ -220,7 +220,8 @@ def _auth_headers(user: User) -> dict[str, str]:
 
 
 def _past_iso(hours_ago: int = 2) -> str:
-    return (datetime.now(UTC) - timedelta(hours=hours_ago)).isoformat()
+    bolivia_tz = timezone(timedelta(hours=-4))
+    return (datetime.now(bolivia_tz) - timedelta(hours=hours_ago)).date().isoformat()
 
 
 def _seed_evidence_in_s3(
@@ -383,7 +384,9 @@ def test_draft_crud_validation_and_ownership_isolation(
         headers=owner_headers,
         json={
             "offense_category_id": category_id,
-            "incident_date": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+            "incident_date": (
+                datetime.now(timezone(timedelta(hours=-4))) + timedelta(days=2)
+            ).date().isoformat(),
             "incident_address": "Av. Jaime Mendoza 200",
             "animal_description": DEFAULT_ANIMAL_DESC,
             "description": "Relato valido con fecha futura rechazada.",
@@ -1035,7 +1038,7 @@ def test_render_pdf_passes_restricted_url_fetcher_and_strict_staging_errors(
     complaint = Complaint(
         user_id=user.id,
         offense_category_id=category.id,
-        incident_date=datetime.now(UTC) - timedelta(hours=1),
+        incident_date=(datetime.now(timezone(timedelta(hours=-4))) - timedelta(days=1)).date(),
         incident_address="Plaza 25 de Mayo 10",
         animal_description=DEFAULT_ANIMAL_DESC,
         description="Descripcion formal suficiente para generar el documento PDF.",
@@ -1227,7 +1230,9 @@ def test_multiline_description_padding_rejected_and_lists_paginated(
             "incident_date": _past_iso(),
             "incident_address": "Calle Junin 123, Sucre",
             "animal_description": "perro\n\n\n\n\n\n\n\n\n\n\ncafe",
-            "description": "Relato suficientemente largo para probar padding en animal_description.",
+            "description": (
+                "Relato suficientemente largo para probar padding en animal_description."
+            ),
         },
     )
     assert padded_animal.status_code == 422
@@ -1293,7 +1298,9 @@ def test_submit_resists_concurrent_race_conditions(
             current_user=citizen,
             payload=complaints_service.ComplaintCreateRequest(
                 offense_category_id=cat_id,
-                incident_date=datetime.now(UTC) - timedelta(hours=1),
+                incident_date=(
+                    datetime.now(timezone(timedelta(hours=-4))) - timedelta(days=1)
+                ).date(),
                 incident_address="Plaza 25 de Mayo 100",
                 target_authority=TargetAuthority.FISCALIA,
                 animal_description=DEFAULT_ANIMAL_DESC,
@@ -1354,7 +1361,9 @@ def test_submit_resists_concurrent_race_conditions(
             current_user=owner,
             payload=complaints_service.ComplaintCreateRequest(
                 offense_category_id=cat_id,
-                incident_date=datetime.now(UTC) - timedelta(hours=1),
+                incident_date=(
+                    datetime.now(timezone(timedelta(hours=-4))) - timedelta(days=1)
+                ).date(),
                 incident_address="Parque Bolivar 50",
                 target_authority=TargetAuthority.FELCDA,
                 animal_description=DEFAULT_ANIMAL_DESC,
@@ -1409,7 +1418,7 @@ def test_multiple_accused_parties_witnesses_and_exclusive_target_authority_previ
     api_client: TestClient,
     db_session: Session,
 ) -> None:
-    """Validate dynamic accused_parties, optional witnesses, and exclusive authority PDF rendering."""
+    """Validate dynamic accused_parties, witnesses, and exclusive authority PDF rendering."""
     category_id = api_client.get("/api/v1/complaints/categories").json()[0]["id"]
     citizen = _create_user(
         db_session,
@@ -1535,7 +1544,10 @@ def test_multiple_accused_parties_witnesses_and_exclusive_target_authority_previ
     )
     assert felcda_preview.status_code == 200
     felcda_html = felcda_preview.json()["html_preview"]
-    assert "SEÑOR COMANDANTE DE LA FUERZA ESPECIAL DE LUCHA CONTRA LOS DELITOS AMBIENTALES (FELCDA)" in felcda_html
+    assert (
+        "SEÑOR COMANDANTE DE LA FUERZA ESPECIAL DE LUCHA CONTRA LOS DELITOS AMBIENTALES "
+        "(FELCDA)" in felcda_html
+    )
     assert "FISCAL DE MATERIA DE TURNO" not in felcda_html
 
     cleared_accused = api_client.patch(
@@ -1652,3 +1664,109 @@ def test_dynamic_otrosies_and_specific_legal_basis_per_modality(
     assert "Otrosí 2 (DECLARACIÓN JURADA DE VERACIDAD)" in p4
     assert "TESTIGOS" not in p4
     assert ev["id"]  # keep lint clean
+
+
+def test_incident_date_only_accepts_bolivia_today_during_early_morning_utc(
+    api_client: TestClient,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Accept date-only today in Bolivia time even when 05:00 BOT is 09:00 UTC."""
+    from app.modules.complaints import schemas as complaints_schemas
+
+    monkeypatch.setattr(
+        complaints_schemas,
+        "utc_now",
+        lambda: datetime(2026, 12, 2, 9, 0, tzinfo=UTC),
+    )
+    category_id = api_client.get("/api/v1/complaints/categories").json()[0]["id"]
+    citizen = _create_user(
+        db_session,
+        email="bolivia-tz-date@example.com",
+        ci_number="7482910-CH",
+    )
+    headers = _auth_headers(citizen)
+
+    today_resp = api_client.post(
+        "/api/v1/complaints",
+        headers=headers,
+        json={
+            "offense_category_id": category_id,
+            "incident_date": "2026-12-02",
+            "incident_address": "Calle Loa 100, Sucre",
+            "animal_description": DEFAULT_ANIMAL_DESC,
+            "description": "Denuncia ingresada a las 05:00 AM hora Bolivia del mismo dia.",
+            "target_authority": "FISCALIA",
+        },
+    )
+    assert today_resp.status_code == 201, today_resp.text
+    created = today_resp.json()
+    assert created["incident_date"] == "2026-12-02"
+    assert date.fromisoformat(created["incident_date"]) == date(2026, 12, 2)
+
+    preview_resp = api_client.get(
+        f"/api/v1/complaints/{created['id']}/preview",
+        headers=headers,
+    )
+    assert preview_resp.status_code == 200
+    assert "2 de diciembre de 2026" in preview_resp.json()["html_preview"]
+
+    tomorrow_resp = api_client.post(
+        "/api/v1/complaints",
+        headers=headers,
+        json={
+            "offense_category_id": category_id,
+            "incident_date": "2026-12-03",
+            "incident_address": "Calle Loa 100, Sucre",
+            "animal_description": DEFAULT_ANIMAL_DESC,
+            "description": "Fecha futura respecto a Bolivia debe rechazarse.",
+        },
+    )
+    assert tomorrow_resp.status_code == 422
+
+
+def test_animal_description_is_mandatory_on_create_and_patch(
+    api_client: TestClient,
+    db_session: Session,
+) -> None:
+    """Require non-empty animal_description with at least 15 meaningful chars on create/patch."""
+    category_id = api_client.get("/api/v1/complaints/categories").json()[0]["id"]
+    citizen = _create_user(db_session, email="animal-required@example.com")
+    headers = _auth_headers(citizen)
+
+    for bad_payload in (
+        {
+            "offense_category_id": category_id,
+            "incident_date": _past_iso(),
+            "incident_address": "Calle Junin 320, Sucre",
+            "description": "Relato valido omitiendo por completo animal_description.",
+        },
+        {
+            "offense_category_id": category_id,
+            "incident_date": _past_iso(),
+            "incident_address": "Calle Junin 320, Sucre",
+            "animal_description": "     ",
+            "description": "Relato valido con animal_description en blanco.",
+        },
+        {
+            "offense_category_id": category_id,
+            "incident_date": _past_iso(),
+            "incident_address": "Calle Junin 320, Sucre",
+            "animal_description": "Perro   pequeno",
+            "description": "Relato valido con menos de 15 caracteres utiles.",
+        },
+    ):
+        resp = api_client.post("/api/v1/complaints", headers=headers, json=bad_payload)
+        assert resp.status_code == 422
+
+    draft = _create_draft_via_api(api_client, headers, category_id)
+    for bad_patch in (
+        {"animal_description": None},
+        {"animal_description": "Gato   negro"},
+    ):
+        patch_resp = api_client.patch(
+            f"/api/v1/complaints/{draft['id']}",
+            headers=headers,
+            json=bad_patch,
+        )
+        assert patch_resp.status_code == 422

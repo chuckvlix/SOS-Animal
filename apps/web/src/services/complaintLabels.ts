@@ -121,7 +121,7 @@ export function splitCiNumber(ciNumber: string | null | undefined): {
   if (!cleaned) {
     return { number: "", extension: DEFAULT_CI_EXTENSION };
   }
-  const match = cleaned.match(/^(.*?)\s+(CH|PO|LP|SC|CB|OR|TJ|BE|PD)$/i);
+  const match = cleaned.match(/^(.*?)\s*[-\s]+(CH|PO|LP|SC|CB|OR|TJ|BE|PD)$/i);
   if (match && match[1]) {
     const ext = match[2].toUpperCase() as CiExtension;
     return { number: match[1].trim(), extension: ext };

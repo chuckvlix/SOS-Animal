@@ -1,5 +1,5 @@
 from collections.abc import Generator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
@@ -308,7 +308,7 @@ def test_complaint_cascade_delete_removes_evidences() -> None:
         complaint = Complaint(
             user_id=user.id,
             offense_category_id=category.id,
-            incident_date=datetime.now(UTC),
+            incident_date=date.today(),
             incident_address="Sucre",
             description="Prueba de cascada",
         )

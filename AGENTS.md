@@ -82,7 +82,7 @@ Cada carpeta de módulo debe contener exactamente:
 
 ### 4.1. Filosofía Astro + React Islands
 * **Páginas Públicas en Astro (`src/pages/`):**
-  * `/`: Portada informativa con acceso directo SOS, ruta digital de 4 pasos, servicios ciudadanos, marco jurídico y espacio proyectado para destacar campañas institucionales de la UPDS (y opcionalmente el bloque "Sobre nosotros" si el responsable decide integrarlo al final de la landing).
+  * `/`: Portada informativa con acceso directo SOS, ruta digital de 5 pasos, servicios ciudadanos, marco jurídico y espacio proyectado para destacar campañas institucionales de la UPDS (y opcionalmente el bloque "Sobre nosotros" si el responsable decide integrarlo al final de la landing).
   * `/centros-de-atencion`: Página **Centros de Atención** alimentada desde datos tipados verificados (`src/data/centers.ts`), dividida en 2 secciones (*CEMZOO y Centros de Atención Veterinaria* e *Instituciones Públicas donde Denunciar*) con mapa interactivo Leaflet (`CentersMapIsland`).
   * `/salud-y-vacunas`: Página **estática** con calendario de vacunación recomendado para mascotas, importancia de controles de salud y fechas aproximadas de campañas gratuitas municipales de vacunación antirrábica y esterilización.
   * `/normativa`: Página **estática** (`Normativa`) que unifica los derechos reconocidos, el marco jurídico, las obligaciones de tenencia responsable y la descarga de fichas educativas y normativa oficial desde `public/docs/derechos/`.
@@ -95,7 +95,7 @@ Cada carpeta de módulo debe contener exactamente:
   * **Portal Ciudadano (`MainLayout.astro`):** Barra de navegación superior en escritorio (con los mismos íconos que la barra móvil) y barra inferior en móvil (sin sidebar lateral). Incluye botón explícito **`Cerrar sesión`** cuando hay sesión activa.
   * **Panel Universitario (`PanelLayout.astro`):** Acceso exclusivo para el rol `admin` (los usuarios `ciudadano` tienen prohibido el acceso y son redirigidos a `/`). Implementa un **sidebar fijo a la izquierda** en escritorio y un *drawer* lateral en `<dialog>` para móvil, con vistas `/panel/denuncias` (registro histórico y estadístico), `/panel/usuarios` (gestión de usuarios) y futuro módulo de gestión de campañas UPDS.
 * **Islas de React (`src/islands/`):**
-  * Usar `client:only="react"` para componentes dependientes del navegador como el mapa de Leaflet (`CentersMapIsland`), el asistente interactivo de **4 pasos** (`ComplaintWizardIsland`) y las vistas protegidas del panel (`AdminComplaintsTrayIsland`, `AdminUsersIsland`).
+  * Usar `client:only="react"` para componentes dependientes del navegador como el mapa de Leaflet (`CentersMapIsland`), el asistente interactivo de **5 pasos** (`ComplaintWizardIsland`) y las vistas protegidas del panel (`AdminComplaintsTrayIsland`, `AdminUsersIsland`).
   * Usar `client:load` para componentes interactivos ligeros.
 * **TypeScript Estricto:** Está prohibido el uso de `any` o `@ts-ignore`. Define interfaces explícitas en `src/types/` espejando los esquemas Pydantic del backend.
 * **Estilos:** Utilizar clases utilitarias de **TailwindCSS** y los *design tokens* definidos en `docs/DESIGN_GUIDE.md` (`#5B21B6`, `#E11D48`, `#0D9488`, tipografías `Plus Jakarta Sans` e `Inter`).

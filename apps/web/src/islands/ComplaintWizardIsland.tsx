@@ -459,6 +459,7 @@ export default function ComplaintWizardIsland() {
   const [savingProfile, setSavingProfile] = useState(false);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [previewData, setPreviewData] = useState<ComplaintPreviewResponse | null>(null);
+  const [previewError, setPreviewError] = useState(false);
   const [submittingFinal, setSubmittingFinal] = useState(false);
   const [submittedComplaint, setSubmittedComplaint] = useState<ComplaintRead | null>(null);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
@@ -611,13 +612,20 @@ export default function ComplaintWizardIsland() {
     stepHeadingRef.current?.focus();
   }, [step]);
 
+  const invalidatePreview = useCallback(() => {
+    setPreviewData(null);
+    setPreviewError(false);
+  }, []);
+
   const loadHtmlPreview = useCallback(async (complaintId: string): Promise<void> => {
     setLoadingPreview(true);
+    setPreviewError(false);
     setStepError(null);
     try {
       const preview = await fetchComplaintPreview(complaintId);
       setPreviewData(preview);
     } catch (err) {
+      setPreviewError(true);
       if (err instanceof ApiError && err.status === 401) {
         clearStoredAccessToken();
         redirectToLoginWithNext();
@@ -634,16 +642,22 @@ export default function ComplaintWizardIsland() {
   }, []);
 
   useEffect(() => {
-    if ((step === 4 || step === 5) && draftComplaint && !previewData && !loadingPreview) {
+    if (
+      (step === 4 || step === 5) &&
+      draftComplaint &&
+      !previewData &&
+      !loadingPreview &&
+      !previewError
+    ) {
       void loadHtmlPreview(draftComplaint.id);
     }
-  }, [step, draftComplaint, previewData, loadingPreview, loadHtmlPreview]);
+  }, [step, draftComplaint, previewData, loadingPreview, previewError, loadHtmlPreview]);
 
   useEffect(() => {
-    if (alreadySubmittedView && !previewData && !loadingPreview) {
+    if (alreadySubmittedView && !previewData && !loadingPreview && !previewError) {
       void loadHtmlPreview(alreadySubmittedView.id);
     }
-  }, [alreadySubmittedView, previewData, loadingPreview, loadHtmlPreview]);
+  }, [alreadySubmittedView, previewData, loadingPreview, previewError, loadHtmlPreview]);
 
   const filteredCategories = useMemo(() => {
     if (!selectedMainType) {
@@ -715,6 +729,43 @@ export default function ComplaintWizardIsland() {
     setWitnessRowErrors({});
     setStepStatusMessage(null);
     setStep(nextStep);
+  };
+
+  const handleStepperJump = async (targetStep: number) => {
+    if (targetStep === step || savingDraft || savingProfile) {
+      return;
+    }
+
+    if (
+      step === 1 &&
+      targetStep >= 3 &&
+      draftComplaint &&
+      selectedCategoryId !== draftComplaint.offense_category_id
+    ) {
+      const saved = await persistDraftFacts();
+      if (!saved) {
+        return;
+      }
+    } else if (step === 2 && targetStep >= 3) {
+      const saved = await persistDraftFacts();
+      if (!saved) {
+        return;
+      }
+    } else if (step === 3 && targetStep >= 4) {
+      const activeUploads = uploadQueue.some((item) => item.status === "uploading");
+      if (activeUploads) {
+        setStepError("Espera a que termine la subida de fotografías antes de continuar.");
+        focusStepError();
+        return;
+      }
+      const saved = await persistDraftWitnesses();
+      if (!saved) {
+        return;
+      }
+      invalidatePreview();
+    }
+
+    goToStep(targetStep);
   };
 
   const validateAccusedRows = (): {
@@ -956,10 +1007,9 @@ export default function ComplaintWizardIsland() {
       setStepStatusMessage(null);
 
       try {
-        const isoIncidentDate = `${incidentDateLocal}T12:00:00Z`;
         const payload = {
           offense_category_id: selectedCategoryId,
-          incident_date: isoIncidentDate,
+          incident_date: incidentDateLocal,
           incident_address: incidentAddress.trim(),
           latitude,
           longitude,
@@ -974,7 +1024,7 @@ export default function ComplaintWizardIsland() {
 
         setDraftComplaint(saved);
         setEvidences(saved.evidences ?? evidences);
-        setPreviewData(null);
+        invalidatePreview();
 
         const nextUrl = `/denunciar?draft=${encodeURIComponent(saved.id)}`;
         if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
@@ -1031,7 +1081,7 @@ export default function ComplaintWizardIsland() {
       const updated = await updateDraftComplaint(draftComplaint.id, { witnesses });
       setDraftComplaint(updated);
       setEvidences(updated.evidences ?? evidences);
-      setPreviewData(null);
+      invalidatePreview();
       return updated;
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -1084,7 +1134,7 @@ export default function ComplaintWizardIsland() {
             target_authority: authorityOverride,
           });
           setDraftComplaint(updatedComplaint);
-          setPreviewData(null);
+          invalidatePreview();
           return currentUser ? { user: currentUser, complaint: updatedComplaint } : null;
         } catch (err) {
           if (err instanceof ApiError && err.status === 401) {
@@ -1154,7 +1204,7 @@ export default function ComplaintWizardIsland() {
         setDraftComplaint(nextComplaint);
       }
 
-      setPreviewData(null);
+      invalidatePreview();
       if (!nextUser) {
         return null;
       }
@@ -1305,7 +1355,7 @@ export default function ComplaintWizardIsland() {
         createdObjectUrlsRef.current.add(previewObjectUrl);
         setLocalThumbnails((prev) => ({ ...prev, [attached.id]: previewObjectUrl }));
         setEvidences((prev) => [...prev, attached]);
-        setPreviewData(null);
+        invalidatePreview();
         setUploadQueue((prev) => prev.filter((item) => item.localId !== localId));
         setStepStatusMessage(`Fotografía "${file.name}" agregada al Anexo Fotográfico.`);
       } catch (err) {
@@ -1351,7 +1401,7 @@ export default function ComplaintWizardIsland() {
         return next;
       });
       setEvidences((prev) => prev.filter((item) => item.id !== evidenceId));
-      setPreviewData(null);
+      invalidatePreview();
       setStepStatusMessage("Fotografía quitada del borrador.");
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -1391,7 +1441,7 @@ export default function ComplaintWizardIsland() {
       return;
     }
 
-    setPreviewData(null);
+    invalidatePreview();
     goToStep(4);
   };
 
@@ -1470,7 +1520,7 @@ export default function ComplaintWizardIsland() {
       setSubmittedComplaint(finalized);
       setDraftComplaint(finalized);
       setEvidences(finalized.evidences ?? evidences);
-      setPreviewData(null);
+      invalidatePreview();
       window.history.replaceState(null, "", "/denunciar");
       setStep(5);
       await loadHtmlPreview(finalized.id);
@@ -1565,7 +1615,7 @@ export default function ComplaintWizardIsland() {
     setDescription("");
     setEvidences([]);
     setUploadQueue([]);
-    setPreviewData(null);
+    invalidatePreview();
     setDraftWarning(null);
     if (currentUser) {
       hydrateUserFields(currentUser);
@@ -1816,6 +1866,8 @@ export default function ComplaintWizardIsland() {
               const isDone = stepNum < step || step === 5;
               const canJump =
                 step < 5 &&
+                !savingDraft &&
+                !savingProfile &&
                 (stepNum === 1 ||
                   (stepNum === 2 && Boolean(selectedCategoryId)) ||
                   (stepNum === 3 && Boolean(draftComplaint)) ||
@@ -1829,7 +1881,7 @@ export default function ComplaintWizardIsland() {
                     aria-current={isCurrent ? "step" : undefined}
                     onClick={() => {
                       if (canJump && stepNum !== step) {
-                        goToStep(stepNum);
+                        void handleStepperJump(stepNum);
                       }
                     }}
                     className={[

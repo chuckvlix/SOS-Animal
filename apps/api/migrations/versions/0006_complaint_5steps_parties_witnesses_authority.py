@@ -6,7 +6,6 @@ Create Date: 2026-12-01 18:00:00.000000
 
 """
 
-import json
 from collections.abc import Sequence
 
 import sqlalchemy as sa
@@ -67,8 +66,8 @@ def upgrade() -> None:
         bind.execute(
             sa.text(
                 "UPDATE complaints SET accused_parties = :parties WHERE id = :complaint_id"
-            ),
-            {"parties": json.dumps(parties), "complaint_id": row.id},
+            ).bindparams(sa.bindparam("parties", type_=sa.JSON())),
+            {"parties": parties, "complaint_id": row.id},
         )
 
 
