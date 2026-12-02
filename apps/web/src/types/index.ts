@@ -125,7 +125,7 @@ export interface ComplaintCreateRequest {
   accused_parties?: AccusedParty[];
   witnesses?: ComplaintWitness[];
   target_authority?: TargetAuthority | null;
-  animal_description?: string | null;
+  animal_description: string;
   description: string;
 }
 
@@ -140,7 +140,7 @@ export interface ComplaintUpdateRequest {
   accused_parties?: AccusedParty[];
   witnesses?: ComplaintWitness[];
   target_authority?: TargetAuthority | null;
-  animal_description?: string | null;
+  animal_description?: string;
   description?: string;
 }
 

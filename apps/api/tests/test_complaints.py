@@ -272,6 +272,11 @@ def _attach_photo_via_api(
     return dict(resp.json())
 
 
+DEFAULT_ANIMAL_DESC = (
+    "Perro mestizo mediano color café, con lesión visible en extremidad derecha."
+)
+
+
 def _create_draft_via_api(
     client: TestClient,
     headers: dict[str, str],
@@ -279,6 +284,7 @@ def _create_draft_via_api(
     *,
     address: str = "Calle Loa 450, Zona Central",
     description: str = "Perro atado sin agua ni sombra desde hace tres dias continuos.",
+    animal_description: str = DEFAULT_ANIMAL_DESC,
     latitude: float | None = -19.0478,
     longitude: float | None = -65.2596,
     target_authority: str | None = "FISCALIA",
@@ -289,6 +295,7 @@ def _create_draft_via_api(
         "incident_address": address,
         "latitude": latitude,
         "longitude": longitude,
+        "animal_description": animal_description,
         "description": description,
     }
     if target_authority is not None:
@@ -365,6 +372,7 @@ def test_draft_crud_validation_and_ownership_isolation(
             "incident_date": _past_iso(),
             "incident_address": "Av. Jaime Mendoza 200",
             "latitude": -19.04,
+            "animal_description": DEFAULT_ANIMAL_DESC,
             "description": "Relato valido de maltrato sin longitud emparejada.",
         },
     )
@@ -377,6 +385,7 @@ def test_draft_crud_validation_and_ownership_isolation(
             "offense_category_id": category_id,
             "incident_date": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
             "incident_address": "Av. Jaime Mendoza 200",
+            "animal_description": DEFAULT_ANIMAL_DESC,
             "description": "Relato valido con fecha futura rechazada.",
         },
     )
@@ -389,10 +398,36 @@ def test_draft_crud_validation_and_ownership_isolation(
             "offense_category_id": category_id,
             "incident_date": _past_iso(),
             "incident_address": "Av. Jaime Mendoza 200",
+            "animal_description": DEFAULT_ANIMAL_DESC,
             "description": "Texto con <script>alert(1)</script> bloqueado.",
         },
     )
     assert html_xss.status_code == 422
+
+    missing_animal = api_client.post(
+        "/api/v1/complaints",
+        headers=owner_headers,
+        json={
+            "offense_category_id": category_id,
+            "incident_date": _past_iso(),
+            "incident_address": "Av. Jaime Mendoza 200",
+            "description": "Relato valido sin descripcion del animal afectado.",
+        },
+    )
+    assert missing_animal.status_code == 422
+
+    short_animal = api_client.post(
+        "/api/v1/complaints",
+        headers=owner_headers,
+        json={
+            "offense_category_id": category_id,
+            "incident_date": _past_iso(),
+            "incident_address": "Av. Jaime Mendoza 200",
+            "animal_description": "Perro chico",
+            "description": "Relato valido con descripcion del animal demasiado corta.",
+        },
+    )
+    assert short_animal.status_code == 422
 
     missing_cat = api_client.post(
         "/api/v1/complaints",
@@ -401,6 +436,7 @@ def test_draft_crud_validation_and_ownership_isolation(
             "offense_category_id": 999999,
             "incident_date": _past_iso(),
             "incident_address": "Av. Jaime Mendoza 200",
+            "animal_description": DEFAULT_ANIMAL_DESC,
             "description": "Categoria inexistente debe responder 404.",
         },
     )
@@ -414,7 +450,7 @@ def test_draft_crud_validation_and_ownership_isolation(
     assert draft["offense_category"]["id"] == category_id
     assert draft["accused_name"] == "Autor o autores"
     assert draft["accused_address"] is None
-    assert draft["animal_description"] is None
+    assert draft["animal_description"] == DEFAULT_ANIMAL_DESC
 
     blank_accused = api_client.post(
         "/api/v1/complaints",
@@ -424,11 +460,19 @@ def test_draft_crud_validation_and_ownership_isolation(
             "incident_date": _past_iso(),
             "incident_address": "Calle Junín 120",
             "accused_name": "",
+            "animal_description": DEFAULT_ANIMAL_DESC,
             "description": "Animal abandonado sin acceso a agua ni alimento.",
         },
     )
     assert blank_accused.status_code == 201
     assert blank_accused.json()["accused_name"] == "Autor o autores"
+
+    null_animal_patch = api_client.patch(
+        f"/api/v1/complaints/{draft['id']}",
+        headers=owner_headers,
+        json={"animal_description": None},
+    )
+    assert null_animal_patch.status_code == 422
 
     updated_extra = api_client.patch(
         f"/api/v1/complaints/{draft['id']}",
@@ -436,14 +480,14 @@ def test_draft_crud_validation_and_ownership_isolation(
         json={
             "accused_name": "   ",
             "accused_address": "Calle Junín N.º 120",
-            "animal_description": "Perro mestizo mediano color café",
+            "animal_description": "Perro mestizo mediano color café con collar azul",
         },
     )
     assert updated_extra.status_code == 200
     extra_json = updated_extra.json()
     assert extra_json["accused_name"] == "Autor o autores"
     assert extra_json["accused_address"] == "Calle Junín N.º 120"
-    assert extra_json["animal_description"] == "Perro mestizo mediano color café"
+    assert extra_json["animal_description"] == "Perro mestizo mediano color café con collar azul"
 
     cleared_address = api_client.patch(
         f"/api/v1/complaints/{draft['id']}",
@@ -750,12 +794,17 @@ def test_submit_requires_complete_profile_then_locks_immutability_and_generates_
     assert preview.status_code == 200
     preview_data = preview.json()
     assert preview_data["title"] == "DOCUMENTO DE DENUNCIA"
-    assert "DOCUMENTO DE DENUNCIA" in preview_data["html_preview"]
-    assert "VII. Anexo Fotográfico" in preview_data["html_preview"]
+    assert "Documento de Denuncia" in preview_data["html_preview"]
+    assert "I. RELACIÓN FÁCTICA" in preview_data["html_preview"]
+    assert "II. ANIMAL(ES) AFECTADO(S)" in preview_data["html_preview"]
+    assert "V. PETITORIO" in preview_data["html_preview"]
+    assert "ANEXO FOTOGRÁFICO" in preview_data["html_preview"]
     assert f"data:image/png;base64,{expected_b64}" in preview_data["html_preview"]
     assert "memorial" not in preview_data["html_preview"].lower()
     assert "pofoma" not in preview_data["html_preview"].lower()
+    assert "imagen de geolocalización" not in preview_data["html_preview"].lower()
     assert "Teléfono de contacto" not in preview_data["html_preview"]
+    assert "SOS-000" not in preview_data["html_preview"]
 
     pdf_before_submit = api_client.get(f"/api/v1/complaints/{draft_id}/pdf", headers=headers)
     assert pdf_before_submit.status_code == 409
@@ -988,6 +1037,7 @@ def test_render_pdf_passes_restricted_url_fetcher_and_strict_staging_errors(
         offense_category_id=category.id,
         incident_date=datetime.now(UTC) - timedelta(hours=1),
         incident_address="Plaza 25 de Mayo 10",
+        animal_description=DEFAULT_ANIMAL_DESC,
         description="Descripcion formal suficiente para generar el documento PDF.",
         target_authority=TargetAuthority.FELCDA,
         tracking_code="SOS-000001-2026",
@@ -1039,11 +1089,13 @@ def test_render_pdf_passes_restricted_url_fetcher_and_strict_staging_errors(
         s3_client=s3,
     )
     assert rendered.startswith(b"%PDF-1.4")
-    assert "DOCUMENTO DE DENUNCIA" in captured["string"]
-    assert "VII. Anexo Fotográfico" in captured["string"]
+    assert "Documento de Denuncia" in captured["string"]
+    assert "ANEXO FOTOGRÁFICO" in captured["string"]
     assert "FELCDA" in captured["string"]
+    assert "DENUNCIANTE" in captured["string"]
     assert "pofoma" not in captured["string"].lower()
     assert "Teléfono de contacto" not in captured["string"]
+    assert "SOS-000001-2026" not in captured["string"]
     expected_b64 = base64.b64encode(png_bytes).decode("ascii")
     assert f"data:image/png;base64,{expected_b64}" in captured["string"]
     assert "memorial" not in captured["string"].lower()
@@ -1161,10 +1213,24 @@ def test_multiline_description_padding_rejected_and_lists_paginated(
             "offense_category_id": category_id,
             "incident_date": _past_iso(),
             "incident_address": "Calle Junin 123, Sucre",
+            "animal_description": DEFAULT_ANIMAL_DESC,
             "description": "a\n\n\n\n\n\n\n\nb",
         },
     )
     assert padded_desc.status_code == 422
+
+    padded_animal = api_client.post(
+        "/api/v1/complaints",
+        headers=c_headers,
+        json={
+            "offense_category_id": category_id,
+            "incident_date": _past_iso(),
+            "incident_address": "Calle Junin 123, Sucre",
+            "animal_description": "perro\n\n\n\n\n\n\n\n\n\n\ncafe",
+            "description": "Relato suficientemente largo para probar padding en animal_description.",
+        },
+    )
+    assert padded_animal.status_code == 422
 
     for idx in range(3):
         created = _create_draft_via_api(
@@ -1230,6 +1296,7 @@ def test_submit_resists_concurrent_race_conditions(
                 incident_date=datetime.now(UTC) - timedelta(hours=1),
                 incident_address="Plaza 25 de Mayo 100",
                 target_authority=TargetAuthority.FISCALIA,
+                animal_description=DEFAULT_ANIMAL_DESC,
                 description="Relato valido para prueba de concurrencia en envio y correlativo.",
             ),
         )
@@ -1290,6 +1357,7 @@ def test_submit_resists_concurrent_race_conditions(
                 incident_date=datetime.now(UTC) - timedelta(hours=1),
                 incident_address="Parque Bolivar 50",
                 target_authority=TargetAuthority.FELCDA,
+                animal_description=DEFAULT_ANIMAL_DESC,
                 description=(
                     "Linea de relato extensa para probar paginacion fallback. " * 25
                 ).strip(),
@@ -1360,6 +1428,7 @@ def test_multiple_accused_parties_witnesses_and_exclusive_target_authority_previ
             "offense_category_id": category_id,
             "incident_date": _past_iso(),
             "incident_address": "Calle Loa 450, Zona Central",
+            "animal_description": DEFAULT_ANIMAL_DESC,
             "description": "Relato valido con denunciado invalido sin nombre.",
             "accused_parties": [{"first_name": "   ", "last_name": "Gomez"}],
         },
@@ -1373,6 +1442,7 @@ def test_multiple_accused_parties_witnesses_and_exclusive_target_authority_previ
             "offense_category_id": category_id,
             "incident_date": _past_iso(),
             "incident_address": "Calle Loa 450, Zona Central",
+            "animal_description": DEFAULT_ANIMAL_DESC,
             "description": "Relato valido con testigo incompleto sin apellido.",
             "witnesses": [{"first_name": "Carlos", "last_name": ""}],
         },
@@ -1386,6 +1456,7 @@ def test_multiple_accused_parties_witnesses_and_exclusive_target_authority_previ
             "offense_category_id": category_id,
             "incident_date": _past_iso(),
             "incident_address": "Av. Jaime Mendoza 800, Sucre",
+            "animal_description": DEFAULT_ANIMAL_DESC,
             "description": "Agresion reiterada contra perro mestizo en patio comun.",
             "accused_parties": [
                 {
@@ -1438,7 +1509,9 @@ def test_multiple_accused_parties_witnesses_and_exclusive_target_authority_previ
     )
     assert fiscalia_preview.status_code == 200
     fiscalia_html = fiscalia_preview.json()["html_preview"]
-    assert "Fiscal Departamental de Chuquisaca" in fiscalia_html
+    assert "SEÑOR FISCAL DE MATERIA DE TURNO DE LA CAPITAL" in fiscalia_html
+    assert "7482910 - CH" in fiscalia_html
+    assert "Calle Destacamento 220, Sucre" in fiscalia_html
     assert "FELCDA" not in fiscalia_html
     assert "POFOMA" not in fiscalia_html
     assert "Juan Mendoza" in fiscalia_html
@@ -1447,6 +1520,7 @@ def test_multiple_accused_parties_witnesses_and_exclusive_target_authority_previ
     assert "Lucia Vargas" in fiscalia_html
     assert "Pedro Rojas" in fiscalia_html
     assert "Teléfono de contacto" not in fiscalia_html
+    assert "DENUNCIANTE" in fiscalia_html
 
     switch_patch = api_client.patch(
         f"/api/v1/complaints/{draft_id}",
@@ -1461,8 +1535,8 @@ def test_multiple_accused_parties_witnesses_and_exclusive_target_authority_previ
     )
     assert felcda_preview.status_code == 200
     felcda_html = felcda_preview.json()["html_preview"]
-    assert "FELCDA" in felcda_html
-    assert "Fiscal Departamental de Chuquisaca" not in felcda_html
+    assert "SEÑOR COMANDANTE DE LA FUERZA ESPECIAL DE LUCHA CONTRA LOS DELITOS AMBIENTALES (FELCDA)" in felcda_html
+    assert "FISCAL DE MATERIA DE TURNO" not in felcda_html
 
     cleared_accused = api_client.patch(
         f"/api/v1/complaints/{draft_id}",
@@ -1486,3 +1560,95 @@ def test_multiple_accused_parties_witnesses_and_exclusive_target_authority_previ
         ).status_code
         == 409
     )
+
+
+def test_dynamic_otrosies_and_specific_legal_basis_per_modality(
+    api_client: TestClient,
+    db_session: Session,
+    internal_s3: StubS3Client,
+) -> None:
+    """Verify dynamic Otrosí numbering (1..3), optional GPS text, and 10 distinct legal bases."""
+    categories = api_client.get("/api/v1/complaints/categories").json()
+    assert len(categories) == 10
+    legal_bases = {item["legal_basis"] for item in categories}
+    assert len(legal_bases) == 10
+    assert all("pofoma" not in basis.lower() for basis in legal_bases)
+
+    citizen = _create_user(
+        db_session,
+        email="otrosies-check@example.com",
+        full_name="Carla Rojas",
+        ci_number="6543210 CH",
+        phone=None,
+        address="Calle Bolivar 100, Sucre",
+    )
+    headers = _auth_headers(citizen)
+    biocidio_consecuencia = next(
+        item for item in categories if "consecuencia" in item["subtype_name"].lower()
+    )
+
+    draft = _create_draft_via_api(
+        api_client,
+        headers,
+        biocidio_consecuencia["id"],
+        latitude=None,
+        longitude=None,
+        target_authority="FISCALIA",
+    )
+    draft_id = draft["id"]
+
+    # Case 1: 0 photos + 0 witnesses -> Affidavit is Otrosí 1 (Otrosí. -)
+    p1 = api_client.get(f"/api/v1/complaints/{draft_id}/preview", headers=headers).json()[
+        "html_preview"
+    ]
+    assert "Otrosí. -" in p1
+    assert "Otrosí 1 (DECLARACIÓN JURADA DE VERACIDAD)" in p1
+    assert "PRUEBA DOCUMENTAL Y MATERIAL" not in p1
+    assert "TESTIGOS" not in p1
+    assert "Coordenadas GPS de referencia" not in p1
+    assert "Art. 350 bis, parágrafo III, y Art. 350 ter" in p1
+    assert "Autor o autores por identificar" in p1
+
+    # Case 2: 0 photos + 1 witness -> Witnesses Otrosí 1, Affidavit Otrosí 2
+    api_client.patch(
+        f"/api/v1/complaints/{draft_id}",
+        headers=headers,
+        json={
+            "witnesses": [{"first_name": "Mario", "last_name": "Diaz"}],
+            "latitude": -19.045,
+            "longitude": -65.255,
+        },
+    )
+    p2 = api_client.get(f"/api/v1/complaints/{draft_id}/preview", headers=headers).json()[
+        "html_preview"
+    ]
+    assert "Otrosíes. -" in p2
+    assert "Otrosí 1 (TESTIGOS)" in p2
+    assert "Mario Diaz, vecino(a) de esta ciudad y hábil por derecho." in p2
+    assert "Otrosí 2 (DECLARACIÓN JURADA DE VERACIDAD)" in p2
+    assert "PRUEBA DOCUMENTAL Y MATERIAL" not in p2
+    assert "Latitud <strong>-19.045</strong>, Longitud" in p2
+
+    # Case 3: 1 photo + 1 witness -> Evidence Otrosí 1, Witnesses Otrosí 2, Affidavit Otrosí 3
+    ev = _attach_photo_via_api(api_client, headers, internal_s3, draft_id)
+    p3 = api_client.get(f"/api/v1/complaints/{draft_id}/preview", headers=headers).json()[
+        "html_preview"
+    ]
+    assert "Otrosí 1 (PRUEBA DOCUMENTAL Y MATERIAL)" in p3
+    assert "Otrosí 2 (TESTIGOS)" in p3
+    assert "Otrosí 3 (DECLARACIÓN JURADA DE VERACIDAD)" in p3
+    assert "ANEXO FOTOGRÁFICO" in p3
+
+    # Case 4: 1 photo + 0 witnesses -> Evidence Otrosí 1, Affidavit Otrosí 2
+    api_client.patch(
+        f"/api/v1/complaints/{draft_id}",
+        headers=headers,
+        json={"witnesses": []},
+    )
+    p4 = api_client.get(f"/api/v1/complaints/{draft_id}/preview", headers=headers).json()[
+        "html_preview"
+    ]
+    assert "Otrosí 1 (PRUEBA DOCUMENTAL Y MATERIAL)" in p4
+    assert "Otrosí 2 (DECLARACIÓN JURADA DE VERACIDAD)" in p4
+    assert "TESTIGOS" not in p4
+    assert ev["id"]  # keep lint clean

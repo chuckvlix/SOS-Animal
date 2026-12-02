@@ -204,10 +204,10 @@ class ComplaintCreateRequest(BaseModel):
     accused_parties: list[AccusedParty] = Field(default_factory=list, max_length=20)
     witnesses: list[ComplaintWitness] = Field(default_factory=list, max_length=20)
     target_authority: TargetAuthority | None = None
-    animal_description: str | None = Field(default=None, max_length=1000)
+    animal_description: str = Field(min_length=15, max_length=1000)
     description: str = Field(min_length=10, max_length=5000)
 
-    @field_validator("incident_address", "description", mode="before")
+    @field_validator("incident_address", "animal_description", "description", mode="before")
     @classmethod
     def strip_text_fields(cls, value: object) -> object:
         """Trim surrounding spaces before Pydantic checks length bounds."""
@@ -225,11 +225,11 @@ class ComplaintCreateRequest(BaseModel):
         """Sanitize optional accused notification address."""
         return _normalize_optional_single_line(value, "accused_address", 255)
 
-    @field_validator("animal_description", mode="before")
+    @field_validator("animal_description")
     @classmethod
-    def validate_animal_description(cls, value: object) -> str | None:
-        """Sanitize optional affected animal description."""
-        return _normalize_optional_multiline(value, "animal_description", 1000)
+    def validate_animal_description(cls, value: str) -> str:
+        """Sanitize required affected animal description (min 15 meaningful chars)."""
+        return _clean_multiline_text(value, "animal_description", 15, 1000)
 
     @field_validator("latitude", "longitude", mode="before")
     @classmethod
@@ -278,10 +278,10 @@ class ComplaintUpdateRequest(BaseModel):
     accused_parties: list[AccusedParty] | None = Field(default=None, max_length=20)
     witnesses: list[ComplaintWitness] | None = Field(default=None, max_length=20)
     target_authority: TargetAuthority | None = None
-    animal_description: str | None = Field(default=None, max_length=1000)
+    animal_description: str | None = Field(default=None, min_length=15, max_length=1000)
     description: str | None = Field(default=None, min_length=10, max_length=5000)
 
-    @field_validator("incident_address", "description", mode="before")
+    @field_validator("incident_address", "animal_description", "description", mode="before")
     @classmethod
     def strip_text_fields(cls, value: object) -> object:
         """Trim surrounding spaces before Pydantic checks length bounds."""
@@ -299,11 +299,13 @@ class ComplaintUpdateRequest(BaseModel):
         """Sanitize optional accused notification address."""
         return _normalize_optional_single_line(value, "accused_address", 255)
 
-    @field_validator("animal_description", mode="before")
+    @field_validator("animal_description")
     @classmethod
-    def validate_animal_description(cls, value: object) -> str | None:
-        """Sanitize optional affected animal description."""
-        return _normalize_optional_multiline(value, "animal_description", 1000)
+    def validate_animal_description(cls, value: str | None) -> str | None:
+        """Sanitize optional patched affected animal description (min 15 chars)."""
+        if value is None:
+            return None
+        return _clean_multiline_text(value, "animal_description", 15, 1000)
 
     @field_validator("latitude", "longitude", mode="before")
     @classmethod
@@ -345,6 +347,7 @@ class ComplaintUpdateRequest(BaseModel):
             "offense_category_id",
             "incident_date",
             "incident_address",
+            "animal_description",
             "description",
             "accused_parties",
             "witnesses",

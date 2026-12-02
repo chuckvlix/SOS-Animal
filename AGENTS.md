@@ -65,11 +65,11 @@ Cada carpeta de módulo debe contener exactamente:
   * La plataforma es administrada únicamente por la Universidad.
   * Roles válidos: `ciudadano`, `admin` (superadministrador). No existen roles para instituciones externas.
   * Todo endpoint administrativo (listado/estadísticas institucionales de `complaints` y gestión de usuarios en `auth`) debe protegerse mediante `Depends(require_role(["admin"]))`.
-* **Terminología Jurídica:** El documento generado en PDF debe titularse y tratarse siempre como **"Documento de Denuncia"** (nunca como *"Memorial"*, dado que los memoriales requieren firma de abogado).
+* **Terminología Jurídica:** El documento generado en PDF debe titularse y tratarse internamente como **"Documento de Denuncia"** (nunca como *"Memorial"*, dado que los memoriales requieren firma de abogado), empleando el formato formal de denuncia ciudadana sin requerir patrocinio de abogado.
 * **Ciclo e Inmutabilidad de Denuncias (Sin Seguimiento de Estados):**
   * Estados válidos de una denuncia: `BORRADOR` y `ENVIADA` (emitida con PDF definitivo). No existe flujo de seguimiento ni transición de estados posteriores en plataforma.
-  * Mientras `complaint.status == "BORRADOR"` y `complaint.is_immutable is False`, el ciudadano propietario puede actualizar datos y adjuntar o quitar entre **1 y 3 fotografías**.
-  * Al confirmar la emisión (`POST /complaints/{id}/submit`), el servicio debe verificar que el perfil del usuario tenga completos `full_name`, `ci_number`, `phone` y `address`, asignar el código correlativo único (`SOS-XXXXXX-2026`), renderizar el PDF definitivo en MinIO (incrustando las fotografías en la última página como **Anexo Fotográfico**) y establecer `status = "ENVIADA"` e `is_immutable = True`.
+  * Mientras `complaint.status == "BORRADOR"` y `complaint.is_immutable is False`, el ciudadano propietario puede actualizar datos (siendo obligatoria la descripción del animal afectado con al menos 15 caracteres) y adjuntar o quitar entre **0 y 3 fotografías** y testigos opcionales.
+  * Al confirmar la emisión (`POST /complaints/{id}/submit`), el servicio debe verificar que el perfil del usuario tenga completos `full_name`, `ci_number` y `address`, que la denuncia tenga definida la autoridad destinataria (`FISCALIA` o `FELCDA`) y descripción del animal, asignar el código correlativo único (`SOS-XXXXXX-2026`), renderizar el PDF definitivo en MinIO (incrustando las fotografías en la última página como **Anexo Fotográfico** cuando existan) y establecer `status = "ENVIADA"` e `is_immutable = True`.
   * Cualquier intento posterior de modificar o eliminar una denuncia con `is_immutable == True` debe rechazar la petición con `HTTP 409 Conflict`.
 * **Subida Segura de Fotografías (Presigned URLs):**
   * Nunca recibir binarios (`UploadFile`) pesados directamente en FastAPI.

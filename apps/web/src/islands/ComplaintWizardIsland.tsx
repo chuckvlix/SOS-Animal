@@ -120,7 +120,7 @@ interface WitnessRowErrors {
   lastName?: string;
 }
 
-type FactFieldKey = "incidentDateLocal" | "incidentAddress" | "description";
+type FactFieldKey = "incidentDateLocal" | "incidentAddress" | "description" | "animalDescription";
 type ProfileFieldKey =
   | "firstNames"
   | "lastNames"
@@ -209,6 +209,19 @@ function validateFieldValue(field: WizardFieldKey, rawValue: string): string | u
         cleanDescription.includes(">")
       ) {
         return "El relato de los hechos debe tener al menos 10 caracteres útiles (máximo 5000) y sin '<' ni '>'.";
+      }
+      return undefined;
+    }
+    case "animalDescription": {
+      const cleanAnimal = rawValue.trim();
+      const meaningfulAnimal = cleanAnimal.replace(/\s+/g, " ");
+      if (
+        meaningfulAnimal.length < 15 ||
+        cleanAnimal.length > 1000 ||
+        cleanAnimal.includes("<") ||
+        cleanAnimal.includes(">")
+      ) {
+        return "Describe al animal o animales afectados (al menos 15 caracteres útiles, máximo 1000 y sin '<' ni '>').";
       }
       return undefined;
     }
@@ -463,6 +476,7 @@ export default function ComplaintWizardIsland() {
   const incidentDateInputRef = useRef<HTMLInputElement>(null);
   const incidentAddressInputRef = useRef<HTMLInputElement>(null);
   const descriptionInputRef = useRef<HTMLTextAreaElement>(null);
+  const animalDescriptionInputRef = useRef<HTMLTextAreaElement>(null);
   const firstNamesInputRef = useRef<HTMLInputElement>(null);
   const lastNamesInputRef = useRef<HTMLInputElement>(null);
   const ciInputRef = useRef<HTMLInputElement>(null);
@@ -675,6 +689,7 @@ export default function ComplaintWizardIsland() {
       incidentDateLocal: incidentDateInputRef.current,
       incidentAddress: incidentAddressInputRef.current,
       description: descriptionInputRef.current,
+      animalDescription: animalDescriptionInputRef.current,
       firstNames: firstNamesInputRef.current,
       lastNames: lastNamesInputRef.current,
       ciNumberOnly: ciInputRef.current,
@@ -814,6 +829,7 @@ export default function ComplaintWizardIsland() {
       ["incidentDateLocal", incidentDateLocal],
       ["incidentAddress", incidentAddress],
       ["description", description],
+      ["animalDescription", animalDescription],
     ];
 
     const errors: WizardFieldErrors = {};
@@ -836,6 +852,7 @@ export default function ComplaintWizardIsland() {
       incidentDateLocal: errors.incidentDateLocal,
       incidentAddress: errors.incidentAddress,
       description: errors.description,
+      animalDescription: errors.animalDescription,
     }));
 
     if (firstMessage) {
@@ -947,7 +964,7 @@ export default function ComplaintWizardIsland() {
           latitude,
           longitude,
           accused_parties: parties,
-          animal_description: animalDescription.trim() || null,
+          animal_description: animalDescription.trim(),
           description: description.trim(),
         };
 
@@ -2425,21 +2442,38 @@ export default function ComplaintWizardIsland() {
                       htmlFor="wizard-animal-description"
                       className="text-xs font-semibold text-text-primary"
                     >
-                      Descripción del animal (Opcional)
+                      Descripción del animal o animales afectados *
                     </label>
                     <span className="tabular-nums text-[11px] text-text-secondary">
                       {animalDescription.trim().length}/1000
                     </span>
                   </div>
                   <textarea
+                    ref={animalDescriptionInputRef}
                     id="wizard-animal-description"
                     rows={3}
                     maxLength={1000}
+                    required
                     value={animalDescription}
-                    onChange={(event) => setAnimalDescription(event.target.value)}
-                    placeholder="Ej. Perro mestizo mediano color café, con collar rojo; o 2 gatos..."
+                    onChange={(event) => {
+                      setAnimalDescription(event.target.value);
+                      clearFieldError("animalDescription");
+                    }}
+                    placeholder="Ej. Perro mestizo mediano color café, con collar rojo y herida visible en la pata derecha (mín. 15 caracteres)..."
+                    aria-invalid={fieldErrors.animalDescription ? "true" : "false"}
+                    aria-describedby={
+                      fieldErrors.animalDescription ? "wizard-animal-description-error" : undefined
+                    }
                     className="w-full rounded-xl border border-border bg-bg-surface px-3.5 py-2.5 text-base leading-relaxed text-text-primary placeholder:text-text-muted sm:text-sm"
                   />
+                  {fieldErrors.animalDescription && (
+                    <p
+                      id="wizard-animal-description-error"
+                      className="mt-1 mb-0 text-xs font-medium text-sos-text"
+                    >
+                      {fieldErrors.animalDescription}
+                    </p>
+                  )}
                 </div>
               </div>
 
