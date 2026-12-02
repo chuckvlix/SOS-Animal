@@ -97,12 +97,6 @@ export const FOOTER_LINK_GROUPS: readonly FooterLinkGroup[] = [
   },
 ];
 
-export const REFERENCE_INSTITUTIONS: readonly string[] = [
-  "Centro Municipal de Zoonosis (CEMZOO)",
-  "Policía Boliviana — FELCDA",
-  "Ministerio Público (Fiscalía)",
-];
-
 function normalizePath(path: string): string {
   const pathname = path.trim().split(/[?#]/, 1)[0] ?? "";
   if (!pathname || pathname === "/") {
