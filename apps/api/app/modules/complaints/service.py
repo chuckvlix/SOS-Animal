@@ -1077,8 +1077,8 @@ def _build_minimal_pdf_bytes(
         for idx, item in enumerate(complaint.evidences, start=1):
             raw_lines.append(f"- Fotografia {idx}: {item.object_key} ({item.mime_type})")
 
-    all_lines = _wrap_pdf_lines(raw_lines)
-    lines_per_page = 42
+    all_lines = _wrap_pdf_lines(raw_lines, width=80)
+    lines_per_page = 48
     pages = [
         all_lines[idx : idx + lines_per_page]
         for idx in range(0, max(1, len(all_lines)), lines_per_page)
@@ -1097,7 +1097,7 @@ def _build_minimal_pdf_bytes(
     for idx, page_lines in enumerate(pages):
         page_num = 4 + idx * 2
         content_num = 5 + idx * 2
-        ops = ["BT", "/F1 10 Tf", "50 750 Td", "15 TL"]
+        ops = ["BT", "/F1 10 Tf", "99 836 Td", "15 TL"]
         for line_idx, line in enumerate(page_lines):
             prefix = "" if line_idx == 0 else "T* "
             ops.append(f"{prefix}({_escape_pdf_text(line)}) Tj")
@@ -1106,7 +1106,7 @@ def _build_minimal_pdf_bytes(
         objects.append(
             (
                 f"{page_num} 0 obj\n"
-                f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 935] "
                 f"/Resources << /Font << /F1 3 0 R >> >> /Contents {content_num} 0 R >>\n"
                 f"endobj\n"
             ).encode("ascii")
