@@ -1,4 +1,4 @@
-import { CheckCircle2, Eye, EyeOff, ShieldCheck, UserPlus } from "lucide-react";
+import { Eye, EyeOff, Scale, ShieldCheck, UserPlus } from "lucide-react";
 import { type SyntheticEvent, useEffect, useRef, useState } from "react";
 import { ApiError } from "../services/api";
 import {
@@ -15,19 +15,22 @@ import {
 export default function AuthRegisterIsland() {
   const [rawNext, setRawNext] = useState<string | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
-  const [fullName, setFullName] = useState("");
+  const [firstNames, setFirstNames] = useState("");
+  const [lastNames, setLastNames] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
-  const [nameError, setNameError] = useState<string | null>(null);
+  const [firstNamesError, setFirstNamesError] = useState<string | null>(null);
+  const [lastNamesError, setLastNamesError] = useState<string | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [registeredPendingLogin, setRegisteredPendingLogin] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const nameRef = useRef<HTMLInputElement>(null);
+  const firstNamesRef = useRef<HTMLInputElement>(null);
+  const lastNamesRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
 
@@ -64,13 +67,24 @@ export default function AuthRegisterIsland() {
     };
   }, []);
 
-  const validateName = (value: string): string | null => {
+  const validateFirstNames = (value: string): string | null => {
     const cleaned = value.trim();
-    if (cleaned.length < 2 || cleaned.length > 150) {
-      return "Ingresa tu nombre completo (entre 2 y 150 caracteres).";
+    if (cleaned.length < 2 || cleaned.length > 75) {
+      return "Ingresa tus nombres (entre 2 y 75 caracteres).";
     }
     if (cleaned.includes("<") || cleaned.includes(">")) {
-      return "El nombre no debe contener los caracteres '<' o '>'.";
+      return "Los nombres no deben contener los caracteres '<' o '>'.";
+    }
+    return null;
+  };
+
+  const validateLastNames = (value: string): string | null => {
+    const cleaned = value.trim();
+    if (cleaned.length < 2 || cleaned.length > 75) {
+      return "Ingresa tus apellidos (entre 2 y 75 caracteres).";
+    }
+    if (cleaned.includes("<") || cleaned.includes(">")) {
+      return "Los apellidos no deben contener los caracteres '<' o '>'.";
     }
     return null;
   };
@@ -103,15 +117,29 @@ export default function AuthRegisterIsland() {
     event.preventDefault();
     setSubmitError(null);
 
-    const nextNameError = validateName(fullName);
+    const nextFirstNamesError = validateFirstNames(firstNames);
+    let nextLastNamesError = validateLastNames(lastNames);
+    const composedFullName = `${firstNames.trim()} ${lastNames.trim()}`
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!nextFirstNamesError && !nextLastNamesError && composedFullName.length > 150) {
+      nextLastNamesError =
+        "Los nombres y apellidos combinados no deben superar los 150 caracteres.";
+    }
     const nextEmailError = validateEmail(email);
     const nextPasswordError = validatePassword(password);
-    setNameError(nextNameError);
+
+    setFirstNamesError(nextFirstNamesError);
+    setLastNamesError(nextLastNamesError);
     setEmailError(nextEmailError);
     setPasswordError(nextPasswordError);
 
-    if (nextNameError) {
-      nameRef.current?.focus();
+    if (nextFirstNamesError) {
+      firstNamesRef.current?.focus();
+      return;
+    }
+    if (nextLastNamesError) {
+      lastNamesRef.current?.focus();
       return;
     }
     if (nextEmailError) {
@@ -128,7 +156,7 @@ export default function AuthRegisterIsland() {
     try {
       if (!accountCreated) {
         await registerCitizen({
-          full_name: fullName.trim(),
+          full_name: composedFullName,
           email: email.trim(),
           password,
         });
@@ -193,8 +221,8 @@ export default function AuthRegisterIsland() {
             Crea tu cuenta en SOS Animal
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-text-secondary">
-            Solo necesitas tu nombre, correo y contraseña para comenzar. Tu C.I., teléfono y
-            domicilio únicamente se solicitarán en el Paso 5 al formalizar una denuncia.
+            Solo necesitas tus nombres, apellidos, correo y contraseña para comenzar. Tu C.I.,
+            teléfono y domicilio únicamente se solicitarán en el Paso 5 al formalizar una denuncia.
           </p>
         </div>
 
@@ -214,45 +242,94 @@ export default function AuthRegisterIsland() {
           aria-labelledby="register-heading"
           className="space-y-5"
         >
-          <div>
-            <label
-              htmlFor="register-full-name"
-              className="mb-1.5 block text-sm font-semibold text-text-primary"
-            >
-              Nombre completo <span aria-hidden="true" className="text-sos">*</span>
-            </label>
-            <input
-              ref={nameRef}
-              id="register-full-name"
-              name="full_name"
-              type="text"
-              value={fullName}
-              onChange={(event) => {
-                setFullName(event.target.value);
-                if (nameError) {
-                  setNameError(null);
-                }
-              }}
-              onBlur={() => {
-                if (fullName.trim().length > 0) {
-                  setNameError(validateName(fullName));
-                }
-              }}
-              autoComplete="name"
-              minLength={2}
-              maxLength={150}
-              enterKeyHint="next"
-              required
-              aria-invalid={nameError ? "true" : undefined}
-              aria-describedby={nameError ? "register-name-error" : undefined}
-              className="w-full rounded-xl border border-border bg-bg-surface px-3.5 py-3 text-base text-text-primary placeholder:text-text-muted focus:border-primary"
-              placeholder="Ej. Ana María Pérez Quispe"
-            />
-            {nameError && (
-              <p id="register-name-error" className="mt-1.5 mb-0 text-xs font-medium text-sos-text">
-                {nameError}
-              </p>
-            )}
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="register-first-names"
+                className="mb-1.5 block text-sm font-semibold text-text-primary"
+              >
+                Nombres <span aria-hidden="true" className="text-sos">*</span>
+              </label>
+              <input
+                ref={firstNamesRef}
+                id="register-first-names"
+                name="first_names"
+                type="text"
+                value={firstNames}
+                onChange={(event) => {
+                  setFirstNames(event.target.value);
+                  if (firstNamesError) {
+                    setFirstNamesError(null);
+                  }
+                }}
+                onBlur={() => {
+                  if (firstNames.trim().length > 0) {
+                    setFirstNamesError(validateFirstNames(firstNames));
+                  }
+                }}
+                autoComplete="given-name"
+                minLength={2}
+                maxLength={75}
+                enterKeyHint="next"
+                required
+                aria-invalid={firstNamesError ? "true" : undefined}
+                aria-describedby={firstNamesError ? "register-first-names-error" : undefined}
+                className="w-full rounded-xl border border-border bg-bg-surface px-3.5 py-3 text-base text-text-primary placeholder:text-text-muted focus:border-primary"
+                placeholder="Ej. Ana María"
+              />
+              {firstNamesError && (
+                <p
+                  id="register-first-names-error"
+                  className="mt-1.5 mb-0 text-xs font-medium text-sos-text"
+                >
+                  {firstNamesError}
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label
+                htmlFor="register-last-names"
+                className="mb-1.5 block text-sm font-semibold text-text-primary"
+              >
+                Apellidos <span aria-hidden="true" className="text-sos">*</span>
+              </label>
+              <input
+                ref={lastNamesRef}
+                id="register-last-names"
+                name="last_names"
+                type="text"
+                value={lastNames}
+                onChange={(event) => {
+                  setLastNames(event.target.value);
+                  if (lastNamesError) {
+                    setLastNamesError(null);
+                  }
+                }}
+                onBlur={() => {
+                  if (lastNames.trim().length > 0) {
+                    setLastNamesError(validateLastNames(lastNames));
+                  }
+                }}
+                autoComplete="family-name"
+                minLength={2}
+                maxLength={75}
+                enterKeyHint="next"
+                required
+                aria-invalid={lastNamesError ? "true" : undefined}
+                aria-describedby={lastNamesError ? "register-last-names-error" : undefined}
+                className="w-full rounded-xl border border-border bg-bg-surface px-3.5 py-3 text-base text-text-primary placeholder:text-text-muted focus:border-primary"
+                placeholder="Ej. Pérez Quispe"
+              />
+              {lastNamesError && (
+                <p
+                  id="register-last-names-error"
+                  className="mt-1.5 mb-0 text-xs font-medium text-sos-text"
+                >
+                  {lastNamesError}
+                </p>
+              )}
+            </div>
           </div>
 
           <div>
@@ -390,30 +467,40 @@ export default function AuthRegisterIsland() {
       </section>
 
       <aside className="min-w-0 space-y-4 lg:col-span-5">
-        <div className="rounded-3xl border border-border bg-bg-surface p-6 shadow-xs">
-          <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-secondary-soft text-secondary-text">
-            <ShieldCheck aria-hidden="true" className="h-5 w-5" />
+        <div className="rounded-3xl border border-border bg-primary-soft p-6">
+          <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-bg-surface text-primary shadow-xs">
+            <Scale aria-hidden="true" className="h-5 w-5" />
           </div>
           <h2 className="mt-4 font-display text-lg font-semibold text-text-primary">
-            Perfilamiento progresivo para actuar rápido
+            Denuncia ciudadana con respaldo jurídico
           </h2>
-          <ul className="m-0 mt-3 list-none space-y-2.5 p-0 text-sm text-text-secondary">
-            <li className="flex items-start gap-2">
-              <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-secondary" />
-              <span>Registro inicial ligero con solo 3 datos.</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-secondary" />
-              <span>
-                Tu C.I., teléfono y domicilio real se piden únicamente en el Paso 5 antes de emitir
-                el Documento de Denuncia.
-              </span>
-            </li>
-            <li className="flex items-start gap-2">
-              <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-secondary" />
-              <span>Puedes guardar borradores y descargar tus PDFs cuando los necesites.</span>
-            </li>
-          </ul>
+          <p className="mt-2 text-sm leading-relaxed text-text-secondary">
+            En pocos pasos podrás tipificar hechos de maltrato animal (Art. 350 bis) o biocidio
+            (Art. 350 ter), adjuntar pruebas y generar tu <strong>Documento de Denuncia</strong> en
+            PDF para Fiscalía o FELCDA.
+          </p>
+        </div>
+
+        <div className="rounded-3xl border border-border bg-bg-surface p-6 shadow-xs">
+          <div className="flex items-start gap-3">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-secondary-soft text-secondary-text">
+              <ShieldCheck aria-hidden="true" className="h-5 w-5" />
+            </span>
+            <div>
+              <h2 className="m-0 font-display text-base font-semibold text-text-primary">
+                ¿Necesitas atención veterinaria inmediata?
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-text-secondary">
+                No necesitas iniciar sesión para consultar Zoonosis y clínicas veterinarias cercanas en Sucre.
+              </p>
+              <a
+                href="/centros-de-atencion"
+                className="mt-3 inline-flex min-h-[40px] items-center rounded-lg border border-border bg-bg-canvas px-3.5 py-2 text-xs font-semibold text-text-primary no-underline transition-colors hover:bg-primary-soft hover:text-primary"
+              >
+                Explorar mapa veterinario
+              </a>
+            </div>
+          </div>
         </div>
       </aside>
     </div>
