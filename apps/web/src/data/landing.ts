@@ -20,9 +20,9 @@ export const HERO_CONTENT: HeroContent = {
   },
   image: {
     src: "/images/hero-pets.webp",
-    alt: "Perro dorado sonriente junto a un gato atigrado mirando al frente",
-    width: 860,
-    height: 813,
+    alt: "Gato atigrado apoyado cariñosamente sobre la cabeza de un perro golden retriever sonriente",
+    width: 880,
+    height: 902,
   }
 };
 
