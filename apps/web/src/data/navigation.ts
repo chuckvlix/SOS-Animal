@@ -82,7 +82,6 @@ export const FOOTER_LINK_GROUPS: readonly FooterLinkGroup[] = [
   {
     title: "Servicios Públicos",
     links: [
-      { label: "Inicio", href: "/" },
       { label: "Centros de Atención", href: "/centros-de-atencion" },
       { label: "Salud y Vacunas", href: "/salud-y-vacunas" },
       { label: "Normativa", href: "/normativa" },

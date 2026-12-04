@@ -1,0 +1,32 @@
+---
+import type { IconName } from "../../types/ui";
+import Icon from "./Icon.astro";
+
+interface Props {
+  href: string;
+  label: string;
+  icon?: IconName | null;
+  iconPosition?: "left" | "right";
+  class?: string;
+}
+
+const {
+  href,
+  label,
+  icon = "arrow-right",
+  iconPosition = "right",
+  class: className,
+} = Astro.props;
+---
+
+<a
+  href={href}
+  class:list={[
+    "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-primary bg-primary-soft px-5 py-2.5 text-center text-sm font-semibold text-primary no-underline transition-colors hover:bg-primary hover:text-white",
+    className,
+  ]}
+>
+  {icon && iconPosition === "left" && <Icon name={icon} class="h-4 w-4" />}
+  <span>{label}</span>
+  {icon && iconPosition === "right" && <Icon name={icon} class="h-4 w-4" />}
+</a>
