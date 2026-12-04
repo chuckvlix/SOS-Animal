@@ -36,7 +36,6 @@ export interface StockImageAsset {
 }
 
 export interface HeroContent {
-  readonly badge: string;
   readonly titleStart: string;
   readonly titleHighlight: string;
   readonly description: string;
@@ -46,7 +45,6 @@ export interface HeroContent {
 }
 
 export interface AboutMissionContent {
-  readonly eyebrow: string;
   readonly titleStart: string;
   readonly titleHighlight: string;
   readonly description: string;
@@ -65,19 +63,11 @@ export interface ProcessStep {
 }
 
 export interface CommunityHighlight {
-  readonly category: string;
   readonly title: string;
   readonly description: string;
   readonly href: string;
   readonly ctaLabel: string;
-  readonly accent: "primary" | "secondary";
   readonly image: StockImageAsset;
-}
-
-export interface LegalNormHighlight {
-  readonly code: string;
-  readonly title: string;
-  readonly summary: string;
 }
 
 export interface FooterLink {

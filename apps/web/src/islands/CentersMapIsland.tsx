@@ -783,9 +783,9 @@ function CenterCard({
           : "border-slate-200 bg-white shadow-sm hover:border-slate-300 hover:shadow-md"
       }`}
     >
-      <div className="grid min-w-0 grid-cols-1 md:grid-cols-12">
+      <div className="flex min-w-0 flex-col">
         {/* Card Image */}
-        <div className="relative min-w-0 bg-slate-100 md:col-span-5 min-h-[200px] md:min-h-full">
+        <div className="relative h-52 w-full min-w-0 overflow-hidden bg-slate-100 sm:h-60">
           <img
             src={center.photoUrl}
             alt={center.photoAlt}
@@ -793,9 +793,8 @@ function CenterCard({
             decoding="async"
             className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent md:hidden" />
 
-          {/* Badge over image on mobile */}
+          {/* Badge over image */}
           <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
             <span
               className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide text-white shadow-sm ${
@@ -815,7 +814,7 @@ function CenterCard({
         </div>
 
         {/* Card Content */}
-        <div className="flex min-w-0 flex-col justify-between p-5 md:col-span-7 sm:p-6">
+        <div className="flex min-w-0 flex-1 flex-col justify-between p-5 sm:p-6">
           <div className="space-y-3">
             {/* Badges & Distance */}
             <div className="flex flex-wrap items-center justify-between gap-2">

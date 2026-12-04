@@ -1,7 +1,8 @@
 import type { FooterLinkGroup, NavItem } from "../types/ui";
 
 export const BRAND_NAME = "SOS Animal";
-export const BRAND_TAGLINE = "Protección LegalTech";
+export const BRAND_CITY = "Sucre";
+export const SITE_BRAND_TITLE = "SOS Animal Sucre";
 export const JURISDICTION_LABEL = "Sucre, Bolivia";
 
 export const NAV_ITEMS: readonly NavItem[] = [
@@ -81,10 +82,10 @@ export const FOOTER_LINK_GROUPS: readonly FooterLinkGroup[] = [
   {
     title: "Servicios Públicos",
     links: [
-      { label: "Inicio", href: "/" },
       { label: "Centros de Atención", href: "/centros-de-atencion" },
       { label: "Salud y Vacunas", href: "/salud-y-vacunas" },
       { label: "Normativa", href: "/normativa" },
+      { label: "Información", href: "/informacion" },
     ],
   },
   {
@@ -95,12 +96,6 @@ export const FOOTER_LINK_GROUPS: readonly FooterLinkGroup[] = [
       { label: "Normativa y Derechos Vigentes", href: "/normativa" },
     ],
   },
-];
-
-export const REFERENCE_INSTITUTIONS: readonly string[] = [
-  "Centro Municipal de Zoonosis (CEMZOO)",
-  "Policía Boliviana — FELCDA",
-  "Ministerio Público (Fiscalía)",
 ];
 
 function normalizePath(path: string): string {

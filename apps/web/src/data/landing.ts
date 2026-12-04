@@ -2,12 +2,10 @@ import type {
   AboutMissionContent,
   CommunityHighlight,
   HeroContent,
-  LegalNormHighlight,
   ProcessStep,
 } from "../types/ui";
 
 export const HERO_CONTENT: HeroContent = {
-  badge: "Plataforma pública de protección animal y orientación jurídica",
   titleStart: "Protege y defiende a",
   titleHighlight: "los animales",
   description:
@@ -22,14 +20,13 @@ export const HERO_CONTENT: HeroContent = {
   },
   image: {
     src: "/images/hero-pets.webp",
-    alt: "Perro dorado sonriente junto a un gato atigrado mirando al frente",
-    width: 860,
-    height: 813,
+    alt: "Gato atigrado apoyado cariñosamente sobre la cabeza de un perro golden retriever sonriente",
+    width: 880,
+    height: 902,
   }
 };
 
 export const ABOUT_MISSION_CONTENT: AboutMissionContent = {
-  eyebrow: "Nuestra Misión Ciudadana",
   titleStart: "Porque cada vida merece",
   titleHighlight: "respeto y justicia",
   description:
@@ -104,13 +101,11 @@ export const COMPLAINT_PROCESS_STEPS: readonly ProcessStep[] = [
 
 export const COMMUNITY_HIGHLIGHTS: readonly CommunityHighlight[] = [
   {
-    category: "Centros de Atención",
     title: "Centros de atención veterinaria y dónde denunciar",
     description:
       "Consulta el mapa interactivo con CEMZOO, clínicas veterinarias con urgencias e instituciones públicas receptoras de denuncias en Sucre.",
     href: "/centros-de-atencion",
     ctaLabel: "Explorar centros de atención",
-    accent: "secondary",
     image: {
       src: "/images/community-vet.webp",
       alt: "Médico veterinario examinando a un cachorro sobre una mesa clínica",
@@ -119,13 +114,11 @@ export const COMMUNITY_HIGHLIGHTS: readonly CommunityHighlight[] = [
     },
   },
   {
-    category: "Salud y Vacunas",
-    title: "Vacunación antirrábica y esterilización",
+    title: "Cuidado de mascotas y cartillas de vacunas",
     description:
-      "Revisa fechas, requisitos y puntos de atención de campañas preventivas junto a CEMZOO e instituciones locales.",
+      "Encuentra información didáctica sobre cuidados preventivos, esterilización, vacunación por edades y cartillas descargables en PDF.",
     href: "/salud-y-vacunas",
-    ctaLabel: "Ver calendario de campañas",
-    accent: "secondary",
+    ctaLabel: "Ver cuidados y cartillas",
     image: {
       src: "/images/community-campaigns.webp",
       alt: "Perro pequeño atendido sobre camilla en consultorio veterinario",
@@ -134,39 +127,16 @@ export const COMMUNITY_HIGHLIGHTS: readonly CommunityHighlight[] = [
     },
   },
   {
-    category: "Normativa",
     title: "Derechos, responsabilidades y normativa vigente",
     description:
       "Conoce los derechos reconocidos por ley, las obligaciones de tenencia responsable y los documentos oficiales disponibles.",
     href: "/normativa",
     ctaLabel: "Conocer normativa y derechos",
-    accent: "primary",
     image: {
       src: "/images/community-education.webp",
       alt: "Persona abrazando con afecto a un perro feliz al aire libre",
       width: 640,
       height: 420,
     },
-  },
-];
-
-export const LEGAL_NORM_HIGHLIGHTS: readonly LegalNormHighlight[] = [
-  {
-    code: "Ley N.º 700/2015",
-    title: "Defensa de los Animales Contra Actos de Crueldad y Maltrato",
-    summary:
-      "Establece deberes de cuidado, prohibiciones contra la violencia animal y bases de protección en todo el Estado.",
-  },
-  {
-    code: "Código Penal · Arts. 350 bis y 350 ter",
-    title: "Tipificación penal de Tratos Crueles y Biocidio",
-    summary:
-      "Sanciona penalmente agresiones graves, abandono, explotación y la muerte intencional o por crueldad.",
-  },
-  {
-    code: "D.S. N.º 4341/2020 y Ley Municipal N.º 252/2022",
-    title: "Reglamento nacional y normativa autónoma de Sucre",
-    summary:
-      "Define competencias del GAM Sucre y CEMZOO para control sanitario, tenencia responsable y derivación institucional.",
   },
 ];

@@ -27,11 +27,6 @@ export const EDUCATIONAL_DOWNLOADS: readonly LegalDownload[] = [
     href: "/docs/derechos/fichas-juridicas.pdf",
     status: "available",
   },
-  {
-    title: "Cartilla para niños en PDF",
-    href: "/docs/derechos/cartilla-ninos.pdf",
-    status: "available",
-  },
 ] as const;
 
 export const OFFICIAL_NORMS: readonly LegalDownload[] = [
