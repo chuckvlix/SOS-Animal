@@ -1,7 +1,7 @@
 """complaint_accused_and_animal
 
 Revision ID: 0005
-Revises: 0004
+Revises: 0003
 Create Date: 2026-11-29 11:30:00.000000
 
 """
@@ -13,7 +13,7 @@ import sqlmodel
 from alembic import op
 
 revision: str = "0005"
-down_revision: str | Sequence[str] | None = "0004"
+down_revision: str | Sequence[str] | None = "0003"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
