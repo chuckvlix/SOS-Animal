@@ -1,7 +1,6 @@
 ---
 import Icon from "../components/ui/Icon.astro";
 import { RESPONSIBLE_TUTOR_OBLIGATIONS } from "../data/animalRights";
-import CampaignsCalendarIsland from "../islands/CampaignsCalendarIsland";
 import MainLayout from "../layouts/MainLayout.astro";
 
 const vaccinationGuides = [
@@ -71,7 +70,6 @@ const vaccinationGuides = [
         legales sancionadas con multas, decomiso del animal o denuncias penales.
       </p>
     </section>
-
     <section aria-labelledby="vaccination-importance" class="space-y-4">
       <h2 id="vaccination-importance" class="mt-0 font-display text-xl font-bold text-text-primary sm:text-2xl">
         La importancia de la vacunación
@@ -238,17 +236,5 @@ const vaccinationGuides = [
       </article>
     </section>
 
-    <section aria-labelledby="upcoming-campaigns" class="space-y-4">
-      <div>
-        <h2 id="upcoming-campaigns" class="mt-0 font-display text-xl font-bold text-text-primary sm:text-2xl">
-          Próximas jornadas y campañas
-        </h2>
-        <p class="mt-2 max-w-3xl text-sm leading-relaxed text-text-secondary">
-          Consulta las jornadas gratuitas de vacunación antirrábica, esterilización y atención veterinaria programadas en la ciudad.
-        </p>
-      </div>
-
-      <CampaignsCalendarIsland client:only="react" />
-    </section>
   </div>
 </MainLayout>
