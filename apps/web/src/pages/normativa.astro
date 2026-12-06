@@ -112,8 +112,8 @@ const fichasJuridicas = EDUCATIONAL_DOWNLOADS[0];
           </div>
 
           {fichasJuridicas.href && (
-            <div class="mt-5 flex flex-col gap-4 sm:flex-row sm:items-center">
-              <div class="w-32 shrink-0 overflow-hidden rounded-2xl border border-border bg-bg-canvas shadow-xs">
+            <div class="mt-5 flex flex-col items-center gap-3">
+              <div class="w-36 overflow-hidden rounded-2xl border border-border bg-bg-canvas shadow-xs">
                 <img
                   src="/docs/derechos/fichas-juridicas-preview.webp"
                   alt="Vista previa de la primera página de la cartilla de Fichas Jurídicas"
@@ -128,10 +128,10 @@ const fichasJuridicas = EDUCATIONAL_DOWNLOADS[0];
               <a
                 href={fichasJuridicas.href}
                 download
-                class="inline-flex min-h-12 flex-1 items-center justify-center gap-2.5 rounded-2xl border border-primary bg-primary px-5 py-3 text-center text-sm font-semibold text-white no-underline transition-colors hover:bg-primary-hover"
+                class="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white no-underline transition-colors hover:bg-primary-hover"
               >
-                <span>{fichasJuridicas.title}</span>
-                <Icon name="cases" class="h-5 w-5 shrink-0" />
+                <span>Descargar PDF</span>
+                <Icon name="cases" class="h-4 w-4 shrink-0" />
               </a>
             </div>
           )}
