@@ -1,12 +1,15 @@
 ---
 import ActionLink from "../ui/ActionLink.astro";
+import SectionDivider from "../ui/SectionDivider.astro";
 ---
 
 <section
   aria-labelledby="upds-initiative-heading"
-  class="mt-12 rounded-3xl border border-border bg-bg-surface p-6 shadow-xs sm:p-8 lg:p-10"
+  class="relative bg-gradient-to-b from-secondary-soft/35 via-primary-soft/25 to-bg-surface"
 >
-  <div class="grid items-center gap-6 lg:grid-cols-12 lg:gap-10">
+  <SectionDivider variant="wave-gentle" position="top" class="text-bg-surface" />
+  <div class="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8 lg:py-16">
+    <div class="grid items-center gap-6 lg:grid-cols-12 lg:gap-10">
     <div class="flex justify-center lg:col-span-3">
       <div
         class="inline-flex h-40 w-40 items-center justify-center rounded-2xl border border-border bg-bg-canvas p-5"
@@ -43,5 +46,6 @@ import ActionLink from "../ui/ActionLink.astro";
         <ActionLink href="/informacion" label="Conocer más sobre la iniciativa" />
       </div>
     </div>
+  </div>
   </div>
 </section>

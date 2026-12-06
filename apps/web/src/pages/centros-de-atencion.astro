@@ -1,4 +1,5 @@
 ---
+import PageBanner from "../components/layout/PageBanner.astro";
 import CentersMapIsland from "../islands/CentersMapIsland";
 import MainLayout from "../layouts/MainLayout.astro";
 ---
@@ -6,26 +7,16 @@ import MainLayout from "../layouts/MainLayout.astro";
 <MainLayout
   title="Centros de Atención"
   description="Directorio georreferenciado y mapa interactivo de CEMZOO, centros de atención veterinaria e instituciones públicas donde denunciar el maltrato animal en Sucre, Bolivia."
+  fullBleed
 >
-  <div class="space-y-8">
-    {/* Page Header with University Verified Text */}
-    <header class="space-y-4 rounded-3xl bg-gradient-to-br from-brand-secondary/10 via-white to-brand-primary/5 p-6 sm:p-8 lg:p-10 border border-teal-100/80 shadow-xs">
-      <div class="inline-flex items-center gap-2 rounded-full bg-brand-secondary/15 px-3.5 py-1 text-xs font-bold text-brand-secondary">
-        <span class="h-2 w-2 rounded-full bg-brand-secondary animate-pulse"></span>
-        Red Oficial de Atención y Denuncia · Sucre
-      </div>
+  <PageBanner
+    title="Centros de Atención Veterinaria y Lugares de Denuncia"
+    description="En Sucre existen centros donde puedes denunciar actos de maltrato animal, así como lugares donde pueden recibir atención veterinaria de emergencia o cuidado médico."
+  />
 
-      <h1 class="text-2xl font-black tracking-tight text-slate-900 sm:text-3xl lg:text-4xl">
-        Centros de Atención Veterinaria y Lugares de Denuncia
-      </h1>
-
-      <p class="text-sm leading-relaxed text-slate-700 sm:text-base">
-        La protección animal también implica saber dónde acudir cuando un animal se encuentra en situación de maltrato, abandono, peligro o necesita atención médica.
-        En Sucre existen centros donde puedes denunciar actos de maltrato animal, así como lugares donde pueden recibir atención veterinaria de emergencia o cuidado médico.
-      </p>
-    </header>
-
-    {/* Interactive Map and Directory Island */}
-    <CentersMapIsland client:only="react" />
-  </div>
+  <section class="bg-bg-canvas">
+    <div class="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
+      <CentersMapIsland client:only="react" />
+    </div>
+  </section>
 </MainLayout>

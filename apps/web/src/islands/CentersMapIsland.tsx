@@ -2,20 +2,12 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import {
   CheckCircle2,
+  ChevronDown,
   Clock,
   ExternalLink,
-  Info,
-  Locate,
   MapPin,
-  Navigation,
   Phone,
-  Search,
-  ShieldAlert,
-  Sparkles,
-  Stethoscope,
-  X,
 } from "lucide-react";
-import type { KeyboardEvent } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   MapContainer,
@@ -26,17 +18,9 @@ import {
 } from "react-leaflet";
 import {
   ATTENTION_CENTERS,
-  calculateHaversineDistanceKm,
   SUCRE_DEFAULT_COORDINATES,
 } from "../data/centers";
-import type { AttentionCenterItem, CenterSectionType } from "../types/centers";
-
-type FilterTab = "ALL" | CenterSectionType;
-
-interface UserCoordinates {
-  latitude: number;
-  longitude: number;
-}
+import type { AttentionCenterItem } from "../types/centers";
 
 // Custom Leaflet Icons to prevent broken standard asset images
 function createCustomPin(
@@ -79,35 +63,18 @@ function createCustomPin(
   });
 }
 
-function createUserLocationPin(): L.DivIcon {
-  return L.divIcon({
-    className: "sos-user-location-pin",
-    iconSize: [24, 24],
-    iconAnchor: [12, 12],
-    html: `
-      <div style="position:relative; width:24px; height:24px;">
-        <span style="position:absolute; inset:0; border-radius:9999px; background-color:#3B82F6; opacity:0.6; animation:ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite;"></span>
-        <span style="position:absolute; inset:3px; border-radius:9999px; background-color:#1D4ED8; border:2.5px solid #FFFFFF; box-shadow:0 2px 4px rgba(0,0,0,0.3);"></span>
-      </div>
-    `,
-  });
-}
-
 const vetPinIcon = createCustomPin("#0D9488", "vet"); // Teal
 const institutionPinIcon = createCustomPin("#E11D48", "institution"); // Rose/Red
 const selectedPinIcon = createCustomPin("#5B21B6", "selected"); // Violet
-const userPinIcon = createUserLocationPin();
 
-// Controller to fly the map when a center is selected or user requests center view
+// Controller to fly the map when a center is selected
 interface MapControllerProps {
   selectedCenter: AttentionCenterItem | null;
-  userCoords: UserCoordinates | null;
   flyTrigger: number;
 }
 
 function MapController({
   selectedCenter,
-  userCoords,
   flyTrigger,
 }: MapControllerProps) {
   const map = useMap();
@@ -119,14 +86,6 @@ function MapController({
       });
     }
   }, [selectedCenter, flyTrigger, map]);
-
-  useEffect(() => {
-    if (userCoords && !selectedCenter) {
-      map.flyTo([userCoords.latitude, userCoords.longitude], 15, {
-        duration: 0.8,
-      });
-    }
-  }, [userCoords, map, selectedCenter]);
 
   return null;
 }
@@ -153,163 +112,25 @@ function MapResizeController() {
 }
 
 export default function CentersMapIsland() {
-  const [activeTab, setActiveTab] = useState<FilterTab>("ALL");
-  const [only24h, setOnly24h] = useState<boolean>(false);
-  const [searchQuery, setSearchQuery] = useState<string>("");
   const [selectedCenterId, setSelectedCenterId] = useState<string | null>(null);
-  const [userCoords, setUserCoords] = useState<UserCoordinates | null>(null);
-  const [geoLoading, setGeoLoading] = useState<boolean>(false);
-  const [geoError, setGeoError] = useState<string | null>(null);
   const [flyTrigger, setFlyTrigger] = useState<number>(0);
-  const [showMobileMap, setShowMobileMap] = useState<boolean>(false);
 
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const tabRefs = useRef<Record<FilterTab, HTMLButtonElement | null>>({
-    ALL: null,
-    CEMZOO_Y_VETERINARIAS: null,
-    INSTITUCIONES_DENUNCIA: null,
-  });
 
-  const handleTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const tabs: FilterTab[] = [
-      "ALL",
-      "CEMZOO_Y_VETERINARIAS",
-      "INSTITUCIONES_DENUNCIA",
-    ];
-    const currentIndex = tabs.indexOf(activeTab);
-    let nextIndex: number | null = null;
-
-    if (event.key === "ArrowRight") {
-      nextIndex = (currentIndex + 1) % tabs.length;
-    } else if (event.key === "ArrowLeft") {
-      nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
-    } else if (event.key === "Home") {
-      nextIndex = 0;
-    } else if (event.key === "End") {
-      nextIndex = tabs.length - 1;
-    }
-
-    if (nextIndex !== null) {
-      event.preventDefault();
-      const nextTab = tabs[nextIndex];
-      setActiveTab(nextTab);
-      tabRefs.current[nextTab]?.focus();
-    }
-  };
-
-  // Geolocation handler
-  const handleRequestGeolocation = () => {
-    if (!navigator.geolocation) {
-      setGeoError("Tu navegador no soporta geolocalización.");
-      return;
-    }
-
-    setGeoLoading(true);
-    setGeoError(null);
-
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setUserCoords({
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-        });
-        setGeoLoading(false);
-      },
-      (error) => {
-        setGeoLoading(false);
-        if (error.code === error.PERMISSION_DENIED) {
-          setGeoError(
-            "Permiso de ubicación denegado. Puedes seguir explorando el mapa normalmente.",
-          );
-        } else {
-          setGeoError("No se pudo obtener la ubicación actual.");
-        }
-      },
-      { timeout: 10000, enableHighAccuracy: true },
-    );
-  };
-
-  // Filtered centers
-  const filteredCenters = useMemo(() => {
-    return ATTENTION_CENTERS.filter((center) => {
-      // Tab filter
-      if (activeTab !== "ALL" && center.section !== activeTab) {
-        return false;
-      }
-      // 24h filter
-      if (only24h && !center.is24Hours) {
-        return false;
-      }
-      // Search filter
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase().trim();
-        const matches24Hours =
-          center.is24Hours &&
-          /(?:\b24\s*h\b|\b24\s*horas?\b|\bturnos? de guardia\b)/.test(
-            query,
-          );
-        const matchesName = center.name.toLowerCase().includes(query);
-        const matchesAddress = center.address.toLowerCase().includes(query);
-        const matchesCategory = center.categoryLabel
-          .toLowerCase()
-          .includes(query);
-        const matchesOpeningHours = center.openingHours
-          .toLowerCase()
-          .includes(query);
-        const matchesServices = center.services.some((s) =>
-          s.toLowerCase().includes(query),
-        );
-        const matchesSpecial = center.specialNote
-          ?.toLowerCase()
-          .includes(query);
-
-        if (
-          !matchesName &&
-          !matchesAddress &&
-          !matchesCategory &&
-          !matchesOpeningHours &&
-          !matchesServices &&
-          !matchesSpecial &&
-          !matches24Hours
-        ) {
-          return false;
-        }
-      }
-      return true;
-    });
-  }, [activeTab, only24h, searchQuery]);
-
-  // Centers with distance if user coordinates available
-  const centersWithDistance = useMemo(() => {
-    if (!userCoords) {
-      return filteredCenters.map((c) => ({ ...c, distanceKm: null }));
-    }
-    return filteredCenters.map((c) => ({
-      ...c,
-      distanceKm: calculateHaversineDistanceKm(
-        userCoords.latitude,
-        userCoords.longitude,
-        c.latitude,
-        c.longitude,
-      ),
-    }));
-  }, [filteredCenters, userCoords]);
-
-  // Split into Section 1 and Section 2 for organized layout
   const veterinaryCenters = useMemo(
     () =>
-      centersWithDistance.filter(
+      ATTENTION_CENTERS.filter(
         (c) => c.section === "CEMZOO_Y_VETERINARIAS",
       ),
-    [centersWithDistance],
+    [],
   );
 
   const institutionCenters = useMemo(
     () =>
-      centersWithDistance.filter(
+      ATTENTION_CENTERS.filter(
         (c) => c.section === "INSTITUCIONES_DENUNCIA",
       ),
-    [centersWithDistance],
+    [],
   );
 
   const selectedCenter = useMemo(
@@ -331,348 +152,117 @@ export default function CentersMapIsland() {
   };
 
   return (
-    <div className="space-y-8">
-      {/* Search & Filter Header Toolbar */}
-      <section
-        aria-label="Filtros de Centros de Atención"
-        className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
-      >
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          {/* Search Box */}
-          <div className="relative flex-1">
-            <Search
-              className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400"
-              aria-hidden="true"
-            />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar por nombre, zona, vacunas, urgencias..."
-              aria-label="Buscar centros de atención"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 pl-11 pr-10 text-sm text-slate-800 placeholder-slate-400 transition focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                aria-label="Limpiar búsqueda"
-                className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+    <div className="grid min-w-0 grid-cols-1 gap-8 lg:grid-cols-12">
+      {/* Left Column: Cards List */}
+      <div className="min-w-0 space-y-10 lg:col-span-7 xl:col-span-7">
+        {/* CEMZOO Y CENTROS DE ATENCIÓN VETERINARIA */}
+        {veterinaryCenters.length > 0 && (
+          <section
+            aria-labelledby="heading-veterinarias"
+            className="space-y-5"
+          >
+            <div className="border-b border-teal-100 pb-3">
+              <h2
+                id="heading-veterinarias"
+                className="mt-0 text-xl font-extrabold text-slate-900 sm:text-2xl"
               >
-                <X className="h-4 w-4" />
-              </button>
-            )}
-          </div>
+                CEMZOO y Centros de Atención Veterinaria
+              </h2>
+              <p className="mt-1 text-sm text-slate-600">
+                La salud y el bienestar de nuestros animales también son
+                una responsabilidad. Si tu mascota o un animal
+                rescatado necesita atención médica, esterilización o
+                vacunas, puedes acudir a los siguientes lugares:
+              </p>
+            </div>
 
-          {/* Action Tools: Geolocation & 24h filter */}
-          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-            <button
-              type="button"
-              onClick={handleRequestGeolocation}
-              disabled={geoLoading}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition ${
-                userCoords
-                  ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-              }`}
-            >
-              <Locate
-                className={`h-4 w-4 ${geoLoading ? "animate-spin text-primary" : ""}`}
-                aria-hidden="true"
-              />
-              {geoLoading
-                ? "Localizando..."
-                : userCoords
-                  ? "Distancia calculada"
-                  : "Calcular distancia"}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setOnly24h(!only24h)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition ${
-                only24h
-                  ? "border-rose-300 bg-rose-50 text-rose-700 shadow-sm"
-                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-              }`}
-              aria-pressed={only24h}
-            >
-              <Clock className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
-              Solo Urgencias 24h
-            </button>
-
-            {/* Mobile Toggle Map Button */}
-            <button
-              type="button"
-              onClick={() => setShowMobileMap(!showMobileMap)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2.5 text-xs font-semibold text-slate-700 lg:hidden"
-            >
-              <MapPin className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-              {showMobileMap ? "Ocultar mapa" : "Ver mapa"}
-            </button>
-          </div>
-        </div>
-
-        {geoError && (
-          <div className="mt-3 flex items-center gap-2 rounded-lg bg-amber-50 px-3.5 py-2 text-xs text-amber-800">
-            <Info className="h-4 w-4 shrink-0 text-amber-600" />
-            <span>{geoError}</span>
-          </div>
+            <div className="space-y-6">
+              {veterinaryCenters.map((center) => (
+                <CenterCard
+                  key={center.id}
+                  center={center}
+                  isSelected={selectedCenterId === center.id}
+                  onSelect={() => handleSelectCenter(center, false)}
+                  refCallback={(el) => {
+                    cardRefs.current[center.id] = el;
+                  }}
+                />
+              ))}
+            </div>
+          </section>
         )}
 
-        {/* Section Tabs */}
-        <div
-          role="tablist"
-          aria-label="Secciones de Centros de Atención"
-          onKeyDown={handleTabKeyDown}
-          className="mt-5 flex flex-wrap gap-2 border-t border-slate-100 pt-4"
-        >
-          <button
-            ref={(element) => {
-              tabRefs.current.ALL = element;
-            }}
-            type="button"
-            role="tab"
-            id="centers-tab-all"
-            aria-controls="centers-tabpanel"
-            aria-selected={activeTab === "ALL"}
-            tabIndex={activeTab === "ALL" ? 0 : -1}
-            onClick={() => setActiveTab("ALL")}
-            className={`rounded-xl px-4 py-2 text-xs font-semibold transition sm:text-sm ${
-              activeTab === "ALL"
-                ? "bg-primary text-white shadow-sm"
-                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-            }`}
+        {/* INSTITUCIONES EN LAS QUE PUEDES DENUNCIAR */}
+        {institutionCenters.length > 0 && (
+          <section
+            aria-labelledby="heading-instituciones"
+            className="space-y-5"
           >
-            Todos los centros (7)
-          </button>
-
-          <button
-            ref={(element) => {
-              tabRefs.current.CEMZOO_Y_VETERINARIAS = element;
-            }}
-            type="button"
-            role="tab"
-            id="centers-tab-veterinary"
-            aria-controls="centers-tabpanel"
-            aria-selected={activeTab === "CEMZOO_Y_VETERINARIAS"}
-            tabIndex={activeTab === "CEMZOO_Y_VETERINARIAS" ? 0 : -1}
-            onClick={() => setActiveTab("CEMZOO_Y_VETERINARIAS")}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition sm:text-sm ${
-              activeTab === "CEMZOO_Y_VETERINARIAS"
-                ? "bg-secondary-text text-white shadow-sm"
-                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-            }`}
-          >
-            <Stethoscope className="h-4 w-4" aria-hidden="true" />
-            CEMZOO y Atención Veterinaria (5)
-          </button>
-
-          <button
-            ref={(element) => {
-              tabRefs.current.INSTITUCIONES_DENUNCIA = element;
-            }}
-            type="button"
-            role="tab"
-            id="centers-tab-institutions"
-            aria-controls="centers-tabpanel"
-            aria-selected={activeTab === "INSTITUCIONES_DENUNCIA"}
-            tabIndex={activeTab === "INSTITUCIONES_DENUNCIA" ? 0 : -1}
-            onClick={() => setActiveTab("INSTITUCIONES_DENUNCIA")}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition sm:text-sm ${
-              activeTab === "INSTITUCIONES_DENUNCIA"
-                ? "bg-sos-text text-white shadow-sm"
-                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-            }`}
-          >
-            <ShieldAlert className="h-4 w-4" aria-hidden="true" />
-            Instituciones donde Denunciar (2)
-          </button>
-        </div>
-      </section>
-
-      {/* Main Grid: Cards on the Left, Sticky Map on the Right */}
-      <div
-        id="centers-tabpanel"
-        role="tabpanel"
-        aria-labelledby={
-          activeTab === "ALL"
-            ? "centers-tab-all"
-            : activeTab === "CEMZOO_Y_VETERINARIAS"
-              ? "centers-tab-veterinary"
-              : "centers-tab-institutions"
-        }
-        tabIndex={0}
-        className="grid min-w-0 grid-cols-1 gap-8 lg:grid-cols-12"
-      >
-        {/* Left Column: Cards List */}
-        <div className="min-w-0 space-y-10 lg:col-span-7 xl:col-span-7">
-          {centersWithDistance.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
-              <Info className="mx-auto h-10 w-10 text-slate-400" />
-              <h3 className="mt-3 text-base font-bold text-slate-800">
-                No se encontraron centros
-              </h3>
-              <p className="mt-1 text-sm text-slate-500">
-                Prueba ajustando los términos de búsqueda o quitando el filtro de
-                urgencias 24h.
+            <div className="border-b border-rose-100 pb-3">
+              <h2
+                id="heading-instituciones"
+                className="mt-0 text-xl font-extrabold text-slate-900 sm:text-2xl"
+              >
+                Centros en los que puedes Denunciar
+              </h2>
+              <p className="mt-1 text-sm text-slate-600">
+                ¿Conoces algún caso de maltrato, abandono, crueldad o
+                biocidio animal? No te quedes en silencio. Tu denuncia
+                puede salvar una vida. En Sucre, existen instituciones
+                donde puedes acudir de manera formal:
               </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery("");
-                  setOnly24h(false);
-                  setActiveTab("ALL");
-                }}
-                className="mt-4 rounded-xl bg-slate-100 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-200"
-              >
-                Restablecer filtros
-              </button>
-            </div>
-          ) : (
-            <>
-              {/* SECTION 1: CEMZOO Y CENTROS DE ATENCIÓN VETERINARIA */}
-              {(activeTab === "ALL" || activeTab === "CEMZOO_Y_VETERINARIAS") &&
-                veterinaryCenters.length > 0 && (
-                  <section
-                    aria-labelledby="heading-veterinarias"
-                    className="space-y-5"
-                  >
-                    <div className="border-b border-teal-100 pb-3">
-                      <div className="inline-flex items-center gap-2 rounded-lg bg-teal-50 px-2.5 py-1 text-xs font-bold text-teal-800">
-                        <Stethoscope className="h-3.5 w-3.5" aria-hidden="true" />
-                        Sección 1
-                      </div>
-                      <h2
-                        id="heading-veterinarias"
-                        className="mt-2 text-xl font-extrabold text-slate-900 sm:text-2xl"
-                      >
-                        CEMZOO y Centros de Atención Veterinaria
-                      </h2>
-                      <p className="mt-1 text-sm text-slate-600">
-                        La salud y el bienestar de nuestros animales también son
-                        una responsabilidad. Si tu mascota o un animal
-                        rescatado necesita atención médica, esterilización o
-                        vacunas, puedes acudir a los siguientes lugares:
-                      </p>
-                    </div>
-
-                    <div className="space-y-6">
-                      {veterinaryCenters.map((center) => (
-                        <CenterCard
-                          key={center.id}
-                          center={center}
-                          isSelected={selectedCenterId === center.id}
-                          onSelect={() => handleSelectCenter(center, false)}
-                          refCallback={(el) => {
-                            cardRefs.current[center.id] = el;
-                          }}
-                        />
-                      ))}
-                    </div>
-                  </section>
-                )}
-
-              {/* SECTION 2: INSTITUCIONES EN LAS QUE PUEDES DENUNCIAR */}
-              {(activeTab === "ALL" || activeTab === "INSTITUCIONES_DENUNCIA") &&
-                institutionCenters.length > 0 && (
-                  <section
-                    aria-labelledby="heading-instituciones"
-                    className="space-y-5"
-                  >
-                    <div className="border-b border-rose-100 pb-3">
-                      <div className="inline-flex items-center gap-2 rounded-lg bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-800">
-                        <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
-                        Sección 2
-                      </div>
-                      <h2
-                        id="heading-instituciones"
-                        className="mt-2 text-xl font-extrabold text-slate-900 sm:text-2xl"
-                      >
-                        Centros en los que puedes Denunciar
-                      </h2>
-                      <p className="mt-1 text-sm text-slate-600">
-                        ¿Conoces algún caso de maltrato, abandono, crueldad o
-                        biocidio animal? No te quedes en silencio. Tu denuncia
-                        puede salvar una vida. En Sucre, existen instituciones
-                        donde puedes acudir de manera formal:
-                      </p>
-                    </div>
-
-                    <div className="space-y-6">
-                      {institutionCenters.map((center) => (
-                        <CenterCard
-                          key={center.id}
-                          center={center}
-                          isSelected={selectedCenterId === center.id}
-                          onSelect={() => handleSelectCenter(center, false)}
-                          refCallback={(el) => {
-                            cardRefs.current[center.id] = el;
-                          }}
-                        />
-                      ))}
-                    </div>
-                  </section>
-                )}
-            </>
-          )}
-        </div>
-
-        {/* Right Column: Interactive Map */}
-        <div
-          className={`min-w-0 lg:col-span-5 xl:col-span-5 ${
-            showMobileMap ? "block" : "hidden lg:block"
-          }`}
-        >
-          <div className="sticky top-24 space-y-3">
-            <div className="flex items-center justify-between px-1 text-xs font-medium text-slate-500">
-              <span className="inline-flex items-center gap-1.5">
-                <MapPin className="h-3.5 w-3.5 text-primary" />
-                Mapa georreferenciado de Sucre
-              </span>
-              <span className="text-[11px] text-slate-400">
-                {filteredCenters.length} centros mostrados
-              </span>
             </div>
 
-            <div className="h-[480px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-sm lg:h-[calc(100vh-10rem)]">
-              <MapContainer
-                center={SUCRE_DEFAULT_COORDINATES}
-                zoom={14}
-                scrollWheelZoom={true}
-                className="h-full w-full"
-              >
-                <MapResizeController />
-                <TileLayer
-                  attribution='&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>'
-                  url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            <div className="space-y-6">
+              {institutionCenters.map((center) => (
+                <CenterCard
+                  key={center.id}
+                  center={center}
+                  isSelected={selectedCenterId === center.id}
+                  onSelect={() => handleSelectCenter(center, false)}
+                  refCallback={(el) => {
+                    cardRefs.current[center.id] = el;
+                  }}
                 />
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
 
-                <MapController
-                  selectedCenter={selectedCenter}
-                  userCoords={userCoords}
-                  flyTrigger={flyTrigger}
-                />
+      {/* Right Column: Interactive Map */}
+      <div className="min-w-0 lg:col-span-5 xl:col-span-5">
+        <div className="sticky top-24 space-y-3">
+          <div className="flex items-center justify-between px-1 text-xs font-medium text-slate-500">
+            <span className="inline-flex items-center gap-1.5">
+              <MapPin className="h-3.5 w-3.5 text-primary" />
+              Mapa georreferenciado de Sucre
+            </span>
+            <span className="text-[11px] text-slate-400">
+              {ATTENTION_CENTERS.length} centros mostrados
+            </span>
+          </div>
 
-                {/* User location pin */}
-                {userCoords && (
-                  <Marker
-                    position={[userCoords.latitude, userCoords.longitude]}
-                    icon={userPinIcon}
-                  >
-                    <Popup>
-                      <div className="text-xs">
-                        <strong className="block font-bold text-blue-700">
-                          Tu ubicación actual
-                        </strong>
-                        <span>Calculando distancia a centros de Sucre</span>
-                      </div>
-                    </Popup>
-                  </Marker>
-                )}
+          <div className="h-[380px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-sm lg:h-[calc(100vh-10rem)]">
+            <MapContainer
+              center={SUCRE_DEFAULT_COORDINATES}
+              zoom={14}
+              scrollWheelZoom={true}
+              className="h-full w-full"
+            >
+              <MapResizeController />
+              <TileLayer
+                attribution='&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>'
+                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+              />
 
-                {/* Center Pins */}
-                {filteredCenters.map((center) => {
+              <MapController
+                selectedCenter={selectedCenter}
+                flyTrigger={flyTrigger}
+              />
+
+              {/* Center Pins */}
+              {ATTENTION_CENTERS.map((center) => {
                   const isSelected = selectedCenterId === center.id;
                   let icon =
                     center.section === "INSTITUCIONES_DENUNCIA"
@@ -743,22 +333,15 @@ export default function CentersMapIsland() {
                 <span className="h-2.5 w-2.5 rounded-full bg-rose-600" />
                 Fiscalía / FELCDA
               </span>
-              {userCoords && (
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-blue-600" />
-                  Tu posición
-                </span>
-              )}
             </div>
           </div>
         </div>
       </div>
-    </div>
   );
 }
 
 interface CenterCardProps {
-  center: AttentionCenterItem & { distanceKm?: number | null };
+  center: AttentionCenterItem;
   isSelected: boolean;
   onSelect: () => void;
   refCallback: (el: HTMLDivElement | null) => void;
@@ -785,7 +368,7 @@ function CenterCard({
     >
       <div className="flex min-w-0 flex-col">
         {/* Card Image */}
-        <div className="relative h-52 w-full min-w-0 overflow-hidden bg-slate-100 sm:h-60">
+        <div className="relative h-64 w-full min-w-0 overflow-hidden bg-slate-100 sm:h-72">
           <img
             src={center.photoUrl}
             alt={center.photoAlt}
@@ -816,30 +399,16 @@ function CenterCard({
         {/* Card Content */}
         <div className="flex min-w-0 flex-1 flex-col justify-between p-5 sm:p-6">
           <div className="space-y-3">
-            {/* Badges & Distance */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span
-                className={`rounded-full px-3 py-0.5 text-xs font-bold ${
-                  isInstitution
-                    ? "bg-rose-50 text-rose-800 border border-rose-200"
-                    : "bg-teal-50 text-teal-800 border border-teal-200"
-                }`}
-              >
-                {center.badge}
-              </span>
-
-              {center.distanceKm !== undefined && center.distanceKm !== null && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-bold text-blue-700 border border-blue-200">
-                  <Navigation className="h-3 w-3" />
-                  {center.distanceKm} km
-                </span>
-              )}
-            </div>
-
             {/* Name */}
             <h3 className="min-w-0 text-lg font-black text-slate-900 leading-snug sm:text-xl">
               {center.name}
             </h3>
+
+            {center.specialNote && (
+              <p className="text-sm leading-relaxed text-slate-600">
+                {center.specialNote}
+              </p>
+            )}
 
             {/* Address */}
             <div className="space-y-1 text-xs text-slate-600">
@@ -888,11 +457,23 @@ function CenterCard({
             </div>
 
             {/* Services List */}
-            <div className="border-t border-slate-100 pt-3">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                {isInstitution ? "Competencias y recepción:" : "Servicios disponibles:"}
-              </h4>
-              <ul className="mt-2 space-y-1.5 text-xs text-slate-700">
+            <details
+              name={`center-details-${center.id}`}
+              className="group/details rounded-xl border border-slate-200/80 bg-slate-50/70"
+            >
+              <summary
+                onClick={(e) => e.stopPropagation()}
+                className="flex cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider text-slate-700 [&::-webkit-details-marker]:hidden"
+              >
+                <span>
+                  {isInstitution ? "Competencias y recepción" : "Servicios disponibles"}
+                </span>
+                <ChevronDown
+                  className="h-4 w-4 shrink-0 text-slate-500 transition-transform duration-200 group-open/details:rotate-180"
+                  aria-hidden="true"
+                />
+              </summary>
+              <ul className="space-y-1.5 border-t border-slate-200/70 px-3.5 py-3 text-xs text-slate-700">
                 {center.services.map((service, idx) => (
                   <li key={idx} className="flex items-start gap-1.5">
                     <CheckCircle2
@@ -904,36 +485,33 @@ function CenterCard({
                   </li>
                 ))}
               </ul>
-            </div>
-
-            {/* Special Note Callout */}
-            {center.specialNote && (
-              <div
-                className={`flex items-start gap-2 rounded-xl p-3 text-xs leading-relaxed ${
-                  isInstitution
-                    ? "bg-rose-50 text-rose-900 border border-rose-200/60"
-                    : "bg-teal-50 text-teal-900 border border-teal-200/60"
-                }`}
-              >
-                <Sparkles className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{center.specialNote}</span>
-              </div>
-            )}
+            </details>
 
             {/* Action Guide for Institutions */}
             {center.actionGuide && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-950">
-                <div className="flex items-center gap-1.5 font-bold text-amber-900">
-                  <Info className="h-4 w-4 shrink-0 text-amber-600" />
+              <details
+                name={`center-details-${center.id}`}
+                className="group/details rounded-xl border border-amber-200 bg-amber-50/80"
+              >
+                <summary
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2.5 text-xs font-bold text-amber-900 [&::-webkit-details-marker]:hidden"
+                >
                   <span>¿Cómo presentar tu denuncia aquí?</span>
-                </div>
-                <p className="mt-1 text-amber-900">{center.actionGuide}</p>
-              </div>
+                  <ChevronDown
+                    className="h-4 w-4 shrink-0 text-amber-700 transition-transform duration-200 group-open/details:rotate-180"
+                    aria-hidden="true"
+                  />
+                </summary>
+                <p className="border-t border-amber-200/70 px-3.5 py-3 text-xs leading-relaxed text-amber-950">
+                  {center.actionGuide}
+                </p>
+              </details>
             )}
           </div>
 
           {/* Action Footer */}
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
             <button
               type="button"
               onClick={onSelect}

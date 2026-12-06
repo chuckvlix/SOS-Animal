@@ -18,7 +18,7 @@
 
 ## 2. Sistema de Color (Design Tokens)
 
-La interfaz utiliza un **Modo Claro (Light Mode)** limpio y de alto contraste para reducir la fatiga visual y transmitir calma y autoridad legal en situaciones de emergencia. Se prohíbe el uso de fondos con degradados saturados en las pantallas operativas.
+La interfaz utiliza un **Modo Claro (Light Mode)** limpio y de alto contraste para reducir la fatiga visual y transmitir calma y autoridad legal en situaciones de emergencia. En las páginas públicas e informativas se permiten **degradados suaves y de baja saturación** construidos exclusivamente con los tokens de la paleta oficial (`#F3E8FF`, `#CCFBF1`, `#F8FAFC`, `#FFFFFF` y `#5B21B6 → #4C1D95` para bandas de énfasis), combinados con secciones de ancho completo y divisores orgánicos SVG. En las pantallas operativas (`/denunciar`, `/login`, `/registro`, `/panel/*`) se prohíbe el uso de degradados saturados para priorizar la legibilidad de formularios y tablas.
 
 ### 2.1 Paleta Semántica
 

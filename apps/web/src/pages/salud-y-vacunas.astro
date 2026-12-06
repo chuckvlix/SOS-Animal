@@ -1,5 +1,7 @@
 ---
+import PageBanner from "../components/layout/PageBanner.astro";
 import Icon from "../components/ui/Icon.astro";
+import SectionDivider from "../components/ui/SectionDivider.astro";
 import { RESPONSIBLE_TUTOR_OBLIGATIONS } from "../data/animalRights";
 import MainLayout from "../layouts/MainLayout.astro";
 
@@ -37,23 +39,33 @@ const vaccinationGuides = [
 <MainLayout
   title="Salud y Vacunas"
   description="Guías prácticas, obligaciones de tenencia responsable y cartillas descargables sobre cuidado preventivo, vacunación y esterilización de perros y gatos."
+  fullBleed
 >
-  <div class="space-y-8">
-    <header class="space-y-4 rounded-3xl border border-primary-soft bg-primary-soft/40 p-6 sm:p-8 lg:p-10">
-      <h1 class="m-0 font-display text-2xl font-bold leading-tight text-text-primary sm:text-3xl">
-        Salud, Cuidado Preventivo y Vacunación
-      </h1>
-      <p class="m-0 max-w-4xl text-sm leading-relaxed text-text-secondary sm:text-base">
-        Cuidar a tu mascota es un compromiso diario de salud, prevención y bienestar. Aquí encontrarás tus
-        obligaciones como tutor, guías de vacunación por edades, información sobre esterilización y cartillas
-        descargables para toda la familia.
-      </p>
-    </header>
-
-    <section
-      aria-labelledby="tutor-obligations"
-      class="rounded-3xl border border-secondary-soft bg-secondary-soft/60 p-6 sm:p-8"
+  <PageBanner
+    title="Salud, Cuidado Preventivo y Vacunación"
+    description="Cuidar a tu mascota es un compromiso diario de salud, prevención y bienestar. Aquí encontrarás tus obligaciones como tutor, guías de vacunación por edades, información sobre esterilización y cartillas descargables para toda la familia."
+  >
+    <div
+      slot="aside"
+      class="w-full max-w-lg shrink-0 overflow-hidden rounded-2xl border-4 border-bg-surface bg-bg-canvas shadow-sm lg:w-[32rem]"
     >
+      <img
+        src="/images/community-campaigns.webp"
+        alt="Gatito rubio y cachorro golden retriever sostenidos juntos con cariño"
+        width="736"
+        height="414"
+        fetchpriority="high"
+        decoding="async"
+        class="block aspect-[16/10] w-full object-cover"
+      />
+    </div>
+  </PageBanner>
+
+  <section
+    aria-labelledby="tutor-obligations"
+    class="relative bg-gradient-to-b from-bg-surface via-secondary-soft/35 to-bg-surface"
+  >
+    <div class="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-12 lg:px-8 lg:py-14">
       <h2 id="tutor-obligations" class="mt-0 font-display text-xl font-bold text-text-primary sm:text-2xl">
         Tus obligaciones como tutor
       </h2>
@@ -65,12 +77,16 @@ const vaccinationGuides = [
           <li class="pl-1">{obligation}</li>
         ))}
       </ol>
-      <p class="mt-5 mb-0 rounded-2xl border border-sos-soft bg-bg-surface px-4 py-3 text-sm font-medium leading-relaxed text-text-primary">
+      <p class="mt-5 mb-0 rounded-2xl border border-sos-soft bg-bg-surface px-4 py-3 text-sm font-medium leading-relaxed text-text-primary shadow-xs">
         ⚠️ El abandono en la vía pública, las peleas de animales y la falta de higiene constituyen infracciones
         legales sancionadas con multas, decomiso del animal o denuncias penales.
       </p>
-    </section>
-    <section aria-labelledby="vaccination-importance" class="space-y-4">
+    </div>
+    <SectionDivider variant="wave-asymmetric" class="text-bg-canvas" />
+  </section>
+
+  <section aria-labelledby="vaccination-importance" class="relative bg-bg-canvas">
+    <div class="mx-auto max-w-6xl space-y-4 px-4 py-10 sm:px-6 sm:py-12 lg:px-8 lg:py-14">
       <h2 id="vaccination-importance" class="mt-0 font-display text-xl font-bold text-text-primary sm:text-2xl">
         La importancia de la vacunación
       </h2>
@@ -104,9 +120,15 @@ const vaccinationGuides = [
           </a>
         </div>
       </article>
-    </section>
+    </div>
+    <SectionDivider variant="wave-gentle" flip class="text-bg-surface" />
+  </section>
 
-    <section aria-labelledby="vaccination-schedule" class="space-y-4">
+  <section
+    aria-labelledby="vaccination-schedule"
+    class="relative bg-gradient-to-b from-bg-surface via-primary-soft/25 to-bg-surface"
+  >
+    <div class="mx-auto max-w-6xl space-y-4 px-4 py-10 sm:px-6 sm:py-12 lg:px-8 lg:py-14">
       <div>
         <h2 id="vaccination-schedule" class="mt-0 font-display text-xl font-bold text-text-primary sm:text-2xl">
           Esquema de Vacunación por Edades
@@ -148,9 +170,12 @@ const vaccinationGuides = [
           ))
         }
       </div>
-    </section>
+    </div>
+    <SectionDivider variant="wave-asymmetric" flip class="text-bg-canvas" />
+  </section>
 
-    <section aria-labelledby="sterilization" class="space-y-4">
+  <section aria-labelledby="sterilization" class="relative bg-bg-canvas">
+    <div class="mx-auto max-w-6xl space-y-4 px-4 py-10 sm:px-6 sm:py-12 lg:px-8 lg:py-14">
       <div>
         <h2 id="sterilization" class="mt-0 font-display text-xl font-bold text-text-primary sm:text-2xl">
           La Importancia de la Esterilización
@@ -191,9 +216,15 @@ const vaccinationGuides = [
           </a>
         </div>
       </article>
-    </section>
+    </div>
+    <SectionDivider variant="wave-gentle" class="text-bg-surface" />
+  </section>
 
-    <section aria-labelledby="kids-guide" class="space-y-4">
+  <section
+    aria-labelledby="kids-guide"
+    class="relative bg-gradient-to-b from-bg-surface via-secondary-soft/30 to-bg-surface"
+  >
+    <div class="mx-auto max-w-6xl space-y-4 px-4 py-10 sm:px-6 sm:py-12 lg:px-8 lg:py-14">
       <div>
         <h2 id="kids-guide" class="mt-0 font-display text-xl font-bold text-text-primary sm:text-2xl">
           Educación en familia: Cartilla para niños
@@ -234,7 +265,6 @@ const vaccinationGuides = [
           </a>
         </div>
       </article>
-    </section>
-
-  </div>
+    </div>
+  </section>
 </MainLayout>

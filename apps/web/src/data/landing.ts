@@ -9,7 +9,7 @@ export const HERO_CONTENT: HeroContent = {
   titleStart: "Protege y defiende a",
   titleHighlight: "los animales",
   description:
-    "¿Presenciaste un caso de maltrato animal o biocidio? Actúa ahora e inicia tu denuncia en pocos pasos.",
+    "¿Presenciaste un caso de maltrato animal o biocidio? Actúa ahora y genera tu denuncia en 5 pasos, o ubica de inmediato un centro veterinario de urgencia.",
   primaryCta: {
     label: "Denunciar Maltrato (SOS)",
     href: "/denunciar",
@@ -20,9 +20,9 @@ export const HERO_CONTENT: HeroContent = {
   },
   image: {
     src: "/images/hero-pets.webp",
-    alt: "Gato atigrado apoyado cariñosamente sobre la cabeza de un perro golden retriever sonriente",
+    alt: "Dos perros golden retriever descansando junto a un gato gris recostado boca arriba entre ambos",
     width: 880,
-    height: 902,
+    height: 880,
   }
 };
 
@@ -121,9 +121,9 @@ export const COMMUNITY_HIGHLIGHTS: readonly CommunityHighlight[] = [
     ctaLabel: "Ver cuidados y cartillas",
     image: {
       src: "/images/community-campaigns.webp",
-      alt: "Perro pequeño atendido sobre camilla en consultorio veterinario",
-      width: 640,
-      height: 420,
+      alt: "Gatito rubio y cachorro golden retriever sostenidos juntos con cariño",
+      width: 736,
+      height: 414,
     },
   },
   {

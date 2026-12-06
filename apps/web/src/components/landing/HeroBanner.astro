@@ -4,6 +4,7 @@ import type { HeroContent } from "../../types/ui";
 import BrandLogo from "../brand/BrandLogo.astro";
 import ActionLink from "../ui/ActionLink.astro";
 import Icon from "../ui/Icon.astro";
+import SectionDivider from "../ui/SectionDivider.astro";
 
 interface Props {
   content?: HeroContent;
@@ -12,8 +13,9 @@ interface Props {
 const { content = HERO_CONTENT } = Astro.props;
 ---
 
-<section class="mb-12">
-  <div class="grid items-center gap-8 lg:grid-cols-12 lg:gap-10">
+<section class="relative bg-gradient-to-br from-primary-soft via-primary-soft/65 to-secondary-soft/80">
+  <div class="mx-auto max-w-6xl px-4 pt-8 pb-6 sm:px-6 sm:pt-12 sm:pb-8 lg:px-8 lg:pt-14 lg:pb-10">
+    <div class="grid items-center gap-8 lg:grid-cols-12 lg:gap-10">
     <div class="min-w-0 lg:col-span-6">
       <h1
         class="mt-0 font-display text-3xl font-bold leading-tight text-text-primary sm:text-4xl lg:text-[2.75rem]"
@@ -44,31 +46,35 @@ const { content = HERO_CONTENT } = Astro.props;
     </div>
 
     <div class="min-w-0 lg:col-span-6">
-      <div class="relative mx-auto max-w-lg pt-4">
+      <div class="relative mx-auto max-w-lg p-3">
         <div
           aria-hidden="true"
-          class="absolute inset-x-3 bottom-0 top-10 rounded-[2.5rem] rounded-tl-[5rem] bg-secondary-soft"
+          class="absolute -left-1 top-6 h-28 w-28 rounded-full bg-secondary-soft"
         >
         </div>
         <div
           aria-hidden="true"
-          class="absolute right-0 top-4 h-36 w-36 rounded-full bg-primary-soft"
+          class="absolute -right-1 bottom-4 h-36 w-36 rounded-full bg-primary-soft"
         >
         </div>
-        <div aria-hidden="true" class="absolute left-1 top-2 text-primary/25">
+        <div aria-hidden="true" class="absolute left-1 top-1 text-primary/25">
           <BrandLogo class="h-9 w-9" />
         </div>
 
-        <img
-          src={content.image.src}
-          alt={content.image.alt}
-          width={content.image.width}
-          height={content.image.height}
-          fetchpriority="high"
-          decoding="async"
-          class="relative z-10 mx-auto block h-auto w-full max-w-[440px] object-contain"
-        />
+        <div class="relative z-10 mx-auto max-w-[440px] overflow-hidden rounded-[2.25rem] border-4 border-bg-surface bg-bg-canvas shadow-md">
+          <img
+            src={content.image.src}
+            alt={content.image.alt}
+            width={content.image.width}
+            height={content.image.height}
+            fetchpriority="high"
+            decoding="async"
+            class="block aspect-[10/9] w-full object-cover object-center"
+          />
+        </div>
       </div>
     </div>
   </div>
+  </div>
+  <SectionDivider variant="wave-gentle" class="text-bg-surface" />
 </section>

@@ -2,6 +2,7 @@
 import { COMMUNITY_HIGHLIGHTS } from "../../data/landing";
 import type { CommunityHighlight } from "../../types/ui";
 import Icon from "../ui/Icon.astro";
+import SectionDivider from "../ui/SectionDivider.astro";
 
 interface Props {
   items?: readonly CommunityHighlight[];
@@ -16,8 +17,10 @@ const {
 
 {
   items.length > 0 && (
-    <section class="mt-12">
-      <div class="mx-auto mb-6 max-w-2xl text-center">
+    <section class="relative bg-gradient-to-b from-primary-soft/40 via-primary-soft/20 to-secondary-soft/30">
+      <SectionDivider variant="wave-asymmetric" position="top" class="text-bg-surface" />
+      <div class="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8 lg:py-16">
+        <div class="mx-auto mb-6 max-w-2xl text-center">
         <h2 class="mt-0 font-display text-2xl font-bold text-text-primary lg:text-3xl">
           {heading}
         </h2>
@@ -64,6 +67,8 @@ const {
           ))
         }
       </ul>
+      </div>
+      <SectionDivider variant="wave-gentle" flip class="text-bg-surface" />
     </section>
   )
 }
