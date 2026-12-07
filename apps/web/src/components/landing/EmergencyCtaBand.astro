@@ -1,18 +1,14 @@
 ---
 import BrandLogo from "../brand/BrandLogo.astro";
 import Icon from "../ui/Icon.astro";
+import SectionDivider from "../ui/SectionDivider.astro";
 ---
 
-<section
-  class="mt-12 rounded-3xl bg-primary p-6 text-white shadow-sm sm:p-8 lg:p-10"
->
-  <div class="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+<section class="relative bg-gradient-to-b from-primary via-primary to-primary-hover text-white">
+  <div class="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8 lg:py-16">
+    <div class="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
     <div class="min-w-0 max-w-2xl">
-      <p class="m-0 inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-primary-soft">
-        <Icon name="sos" class="h-4 w-4" />
-        <span>Atención prioritaria ante crueldad o biocidio</span>
-      </p>
-      <h2 class="mt-2 font-display text-2xl font-bold leading-snug text-white lg:text-3xl">
+      <h2 class="mt-0 font-display text-2xl font-bold leading-snug text-white lg:text-3xl">
         ¿Presenciaste un caso de maltrato o un animal en peligro?
       </h2>
       <p class="mt-2 text-sm leading-relaxed text-primary-soft sm:text-base">
@@ -43,4 +39,6 @@ import Icon from "../ui/Icon.astro";
       <BrandLogo class="h-20 w-20 text-primary" />
     </div>
   </div>
+  </div>
+  <SectionDivider variant="wave-asymmetric" flip class="text-bg-canvas" />
 </section>

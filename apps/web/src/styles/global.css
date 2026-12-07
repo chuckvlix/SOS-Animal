@@ -43,14 +43,14 @@
 @layer base {
   html {
     font-family: var(--font-body);
-    background-color: var(--color-bg-canvas);
+    background-color: var(--color-bg-surface);
     color: var(--color-text-primary);
   }
 
   body {
     margin: 0;
     min-block-size: 100dvh;
-    background-color: var(--color-bg-canvas);
+    background-color: var(--color-bg-surface);
     color: var(--color-text-primary);
     overflow-wrap: break-word;
   }

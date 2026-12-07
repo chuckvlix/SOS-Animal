@@ -2,17 +2,15 @@
 import AboutMissionSection from "../components/landing/AboutMissionSection.astro";
 import CommunityShowcaseSection from "../components/landing/CommunityShowcaseSection.astro";
 import ComplaintProcessSection from "../components/landing/ComplaintProcessSection.astro";
-import EmergencyCtaBand from "../components/landing/EmergencyCtaBand.astro";
 import HeroBanner from "../components/landing/HeroBanner.astro";
-import LegalFrameworkSection from "../components/landing/LegalFrameworkSection.astro";
+import UpdsInitiativeSection from "../components/landing/UpdsInitiativeSection.astro";
 import MainLayout from "../layouts/MainLayout.astro";
 ---
 
-<MainLayout title="Inicio">
+<MainLayout title="Inicio" fullBleed>
   <HeroBanner />
-  <AboutMissionSection />
   <ComplaintProcessSection />
   <CommunityShowcaseSection />
-  <LegalFrameworkSection />
-  <EmergencyCtaBand />
+  <AboutMissionSection />
+  <UpdsInitiativeSection />
 </MainLayout>

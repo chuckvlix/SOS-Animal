@@ -9,11 +9,13 @@ import "../styles/global.css";
 interface Props {
   title: string;
   description?: string;
+  fullBleed?: boolean;
 }
 
 const {
   title,
   description = "Plataforma ciudadana de orientación jurídica, atención veterinaria y denuncia contra el maltrato animal en Sucre, Bolivia.",
+  fullBleed = false,
 } = Astro.props;
 
 const currentPath = Astro.url.pathname;
@@ -24,7 +26,7 @@ const currentPath = Astro.url.pathname;
   <BaseHead title={title} description={description}>
     <slot name="head" />
   </BaseHead>
-  <body class="flex min-h-dvh flex-col bg-bg-canvas text-text-primary antialiased">
+  <body class="flex min-h-dvh flex-col bg-bg-surface text-text-primary antialiased">
     <a href="#main-content" class="skip-link visually-hidden">
       Saltar al contenido principal
     </a>
@@ -34,11 +36,22 @@ const currentPath = Astro.url.pathname;
 
     <main
       id="main-content"
-      class="flex-1 pb-[calc(6rem+env(safe-area-inset-bottom,0px))] lg:pb-12"
+      class:list={[
+        "flex-1",
+        fullBleed
+          ? "overflow-x-clip pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] lg:pb-0"
+          : "pb-[calc(6rem+env(safe-area-inset-bottom,0px))] lg:pb-12",
+      ]}
     >
-      <div class="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-        <slot />
-      </div>
+      {
+        fullBleed ? (
+          <slot />
+        ) : (
+          <div class="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+            <slot />
+          </div>
+        )
+      }
     </main>
 
     <WebFooter />

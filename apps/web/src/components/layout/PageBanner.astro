@@ -1,0 +1,93 @@
+---
+type BannerTone = "soft" | "primary";
+
+interface Props {
+  title: string;
+  subtitle?: string;
+  description?: string;
+  tone?: BannerTone;
+}
+
+const {
+  title,
+  subtitle,
+  description,
+  tone = "soft",
+} = Astro.props;
+
+const isPrimary = tone === "primary";
+const hasAside = Astro.slots.has("aside");
+const hasDefaultSlot = Astro.slots.has("default");
+---
+
+<header
+  class:list={[
+    "relative",
+    isPrimary
+      ? "bg-gradient-to-b from-primary via-primary to-primary-hover text-white"
+      : "border-b border-border/60 bg-gradient-to-b from-primary-soft/50 via-bg-surface to-secondary-soft/25",
+  ]}
+>
+  <div
+    class:list={[
+      "mx-auto max-w-6xl px-4 sm:px-6 lg:px-8",
+      isPrimary ? "py-8 sm:py-10 lg:py-12" : "py-7 sm:py-9 lg:py-10",
+    ]}
+  >
+    <div
+      class:list={[
+        hasAside && "flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between lg:gap-10",
+      ]}
+    >
+      <div class:list={["min-w-0", hasAside ? "flex-1 max-w-3xl" : "max-w-4xl"]}>
+        <h1
+          class:list={[
+            "m-0 font-display text-2xl font-bold leading-tight sm:text-3xl",
+            isPrimary ? "text-white" : "text-text-primary",
+          ]}
+        >
+          {title}
+        </h1>
+
+        {
+          subtitle && (
+            <p
+              class:list={[
+                "mt-2.5 mb-0 font-display text-base font-semibold sm:text-lg",
+                isPrimary ? "text-primary-soft" : "text-primary",
+              ]}
+            >
+              {subtitle}
+            </p>
+          )
+        }
+
+        {
+          description ? (
+            <p
+              class:list={[
+                "mt-3 mb-0 text-sm leading-relaxed sm:text-base",
+                isPrimary ? "text-primary-soft" : "text-text-secondary",
+              ]}
+            >
+              {description}
+            </p>
+          ) : (
+            hasDefaultSlot && (
+              <div
+                class:list={[
+                  "mt-3 text-sm leading-relaxed sm:text-base",
+                  isPrimary ? "text-primary-soft" : "text-text-secondary",
+                ]}
+              >
+                <slot />
+              </div>
+            )
+          )
+        }
+      </div>
+
+      {hasAside && <slot name="aside" />}
+    </div>
+  </div>
+</header>

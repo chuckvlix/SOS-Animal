@@ -1,0 +1,51 @@
+---
+type DividerVariant = "wave-gentle" | "wave-asymmetric" | "arch-soft";
+type DividerPosition = "bottom" | "top";
+
+interface Props {
+  variant?: DividerVariant;
+  position?: DividerPosition;
+  flip?: boolean;
+  class?: string;
+}
+
+const PATHS: Record<DividerVariant, string> = {
+  "wave-gentle":
+    "M0,44 C280,82 540,10 860,36 C1120,56 1300,48 1440,28 L1440,72 L0,72 Z",
+  "wave-asymmetric":
+    "M0,24 C240,68 580,64 900,28 C1140,2 1320,18 1440,40 L1440,72 L0,72 Z",
+  "arch-soft":
+    "M0,56 C360,8 1080,8 1440,56 L1440,72 L0,72 Z",
+};
+
+const {
+  variant = "wave-gentle",
+  position = "bottom",
+  flip = false,
+  class: className,
+} = Astro.props;
+
+const isTop = position === "top";
+---
+
+<div
+  aria-hidden="true"
+  class:list={[
+    "pointer-events-none relative w-full overflow-hidden leading-none",
+    isTop ? "-mt-px" : "-mb-px",
+    className,
+  ]}
+>
+  <svg
+    viewBox="0 0 1440 72"
+    preserveAspectRatio="none"
+    focusable="false"
+    class:list={[
+      "block h-8 w-full sm:h-12 lg:h-14",
+      flip && "scale-x-[-1]",
+      isTop && "scale-y-[-1]",
+    ]}
+  >
+    <path d={PATHS[variant]} fill="currentColor" />
+  </svg>
+</div>
