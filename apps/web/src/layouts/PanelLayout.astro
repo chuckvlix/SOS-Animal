@@ -21,49 +21,7 @@ const currentPath = Astro.url.pathname;
 <!DOCTYPE html>
 <html lang="es">
   <BaseHead title={title} description={description}>
-    <script is:inline define:vars={{ requireAdmin }}>
-      (() => {
-        try {
-          const keys = ["sos_animal_access_token", "sos_animal_token", "access_token"];
-          let activePayload = null;
-          for (const key of keys) {
-            const raw = window.localStorage.getItem(key);
-            if (!raw || !raw.trim()) continue;
-            const parts = raw.trim().split(".");
-            if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) continue;
-            try {
-              const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-              const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
-              const parsed = JSON.parse(window.atob(padded));
-              if (
-                parsed &&
-                typeof parsed.sub === "string" &&
-                parsed.sub.trim() &&
-                typeof parsed.exp === "number" &&
-                Number.isFinite(parsed.exp) &&
-                parsed.exp * 1000 > Date.now()
-              ) {
-                activePayload = parsed;
-                break;
-              }
-            } catch {
-              continue;
-            }
-          }
-          const nextUrl = `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
-          if (!activePayload) {
-            window.location.replace(nextUrl);
-            return;
-          }
-          if (activePayload.role !== "admin") {
-            window.location.replace("/");
-            return;
-          }
-        } catch {
-          window.location.replace("/login");
-        }
-      })();
-    </script>
+    <script is:inline src="/scripts/auth-guard.js" data-guard="admin" data-fallback="/login"></script>
   </BaseHead>
   <body class="min-h-dvh bg-bg-canvas text-text-primary antialiased">
     <a href="#main-content" class="skip-link visually-hidden">

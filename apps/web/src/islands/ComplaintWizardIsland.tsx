@@ -66,6 +66,7 @@ import {
   updateDraftComplaint,
 } from "../services/complaints";
 import {
+  MAX_EVIDENCE_FILE_SIZE_MB,
   MAX_PHOTOS_PER_COMPLAINT,
   formatFileSize,
   inferEvidenceType,
@@ -1567,16 +1568,6 @@ export default function ComplaintWizardIsland() {
 
   const handlePrintPreview = (complaintId: string) => {
     setStepError(null);
-    const frameWindow = finalPreviewIframeRef.current?.contentWindow;
-    if (frameWindow) {
-      try {
-        frameWindow.focus();
-        frameWindow.print();
-        return;
-      } catch {
-        // Fallback to downloading PDF if sandboxed iframe printing is blocked.
-      }
-    }
     void handleDownloadPdf(complaintId);
   };
 
@@ -1831,7 +1822,7 @@ export default function ComplaintWizardIsland() {
               ref={finalPreviewIframeRef}
               title="Vista previa del Documento de Denuncia emitido"
               srcDoc={previewData.html_preview}
-              sandbox="allow-same-origin allow-modals"
+              sandbox=""
               className="h-[480px] w-full rounded-2xl border border-border bg-white shadow-inner sm:h-[560px]"
             />
           ) : null}
@@ -2707,7 +2698,8 @@ export default function ComplaintWizardIsland() {
                       </div>
                       <p className="mt-1 mb-0 text-xs leading-relaxed text-text-secondary">
                         Se incrustarán en la última página de tu Documento de Denuncia en PDF. Solo
-                        se permiten imágenes <strong>JPG, PNG o WEBP</strong> (máx. 25 MB c/u).
+                        se permiten imágenes <strong>JPG, PNG o WEBP</strong> (máx.{" "}
+                        {MAX_EVIDENCE_FILE_SIZE_MB} MB c/u).
                       </p>
                     </div>
 
@@ -3329,7 +3321,7 @@ export default function ComplaintWizardIsland() {
                     ref={finalPreviewIframeRef}
                     title="Vista previa definitiva del Documento de Denuncia"
                     srcDoc={previewData.html_preview}
-                    sandbox="allow-same-origin allow-modals"
+                    sandbox=""
                     className="h-[480px] w-full rounded-2xl border border-border bg-white shadow-inner sm:h-[560px]"
                   />
                 ) : (
