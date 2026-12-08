@@ -11,7 +11,10 @@ export type IconName =
   | "arrow-right"
   | "share"
   | "copy"
-  | "close";
+  | "close"
+  | "phone"
+  | "globe"
+  | "mail";
 
 export type AccentTone = "primary" | "secondary" | "sos";
 
