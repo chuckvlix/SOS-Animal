@@ -360,7 +360,7 @@ def test_presigned_upload_enforces_auth_mime_size_and_bucket_rbac(
     assert evidence_ok.status_code == 200
     ev_body = evidence_ok.json()
     assert ev_body["expires_in_seconds"] == PRESIGNED_UPLOAD_EXPIRY_SECONDS
-    assert ev_body["object_key"].startswith("evidences/")
+    assert ev_body["object_key"].startswith("evidences/pending/")
     assert ev_body["object_key"].endswith(".jpg")
     assert stub_s3.calls[-1]["Params"]["Bucket"] == "sos-evidences"
 
@@ -706,3 +706,72 @@ def test_admin_list_users_rbac_filters_search_and_pagination(
         params={"search": "evil\x00query"},
     )
     assert nul_search.status_code == 422
+
+
+def test_rate_limiting_enforces_429_on_auth_and_presigned_endpoints(
+    api_client: TestClient,
+    db_session: Session,
+) -> None:
+    """Auth and presigned upload endpoints enforce 429 limits with Retry-After and detail."""
+    for _ in range(10):
+        resp = api_client.post(
+            "/api/v1/auth/login",
+            data={"username": "missing@example.com", "password": "wrong-password"},
+        )
+        assert resp.status_code == 401
+
+    login_limited = api_client.post(
+        "/api/v1/auth/login",
+        data={"username": "missing@example.com", "password": "wrong-password"},
+    )
+    assert login_limited.status_code == 429
+    assert "detail" in login_limited.json()
+    assert "Retry-After" in login_limited.headers
+
+    for idx in range(10):
+        reg = api_client.post(
+            "/api/v1/auth/register",
+            json={
+                "full_name": f"Ciudadano {idx}",
+                "email": f"ratelimit-{idx}@example.com",
+                "password": "Password123!",
+            },
+        )
+        assert reg.status_code == 201
+
+    reg_limited = api_client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Ciudadano Extra",
+            "email": "ratelimit-extra@example.com",
+            "password": "Password123!",
+        },
+    )
+    assert reg_limited.status_code == 429
+    assert "detail" in reg_limited.json()
+
+    user_a = _create_user(db_session, email="upload-limit-a@example.com")
+    user_b = _create_user(db_session, email="upload-limit-b@example.com")
+
+    for _ in range(20):
+        ok_upload = api_client.post(
+            "/api/v1/storage/presigned-upload",
+            headers=_auth_header(user_a),
+            json={"mime_type": "image/jpeg", "file_size_bytes": 1024},
+        )
+        assert ok_upload.status_code == 200
+
+    limited_upload = api_client.post(
+        "/api/v1/storage/presigned-upload",
+        headers=_auth_header(user_a),
+        json={"mime_type": "image/jpeg", "file_size_bytes": 1024},
+    )
+    assert limited_upload.status_code == 429
+
+    # Different authenticated user retains independent upload quota on the same IP.
+    other_user_upload = api_client.post(
+        "/api/v1/storage/presigned-upload",
+        headers=_auth_header(user_b),
+        json={"mime_type": "image/jpeg", "file_size_bytes": 1024},
+    )
+    assert other_user_upload.status_code == 200
