@@ -3,20 +3,16 @@ import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Annotated, Protocol
+from typing import Protocol
 from uuid import uuid4
 
 import boto3
 from botocore.client import BaseClient
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
-from fastapi import APIRouter, Depends, HTTPException, Request
 from PIL import Image, ImageOps, UnidentifiedImageError
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
-from app.core.config import Settings, get_settings
-from app.core.dependencies import CurrentUser
-from app.core.rate_limit import get_user_or_ip_key, limiter
+from app.core.config import get_settings
 
 PRESIGNED_UPLOAD_EXPIRY_SECONDS: int = 180
 PENDING_EVIDENCE_PREFIX: str = "evidences/pending"
@@ -244,31 +240,6 @@ def generate_presigned_upload(
         object_key=object_key,
         expires_in_seconds=PRESIGNED_UPLOAD_EXPIRY_SECONDS,
     )
-
-
-class PresignedUploadRequest(BaseModel):
-    """Metadata validated before issuing a time-limited S3/MinIO PUT URL for photos."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    mime_type: str = Field(min_length=3, max_length=100)
-    file_size_bytes: StrictInt = Field(gt=0)
-
-    @field_validator("mime_type", mode="before")
-    @classmethod
-    def normalize_mime_type(cls, value: object) -> object:
-        """Trim surrounding spaces and normalize MIME type casing before length checks."""
-        if isinstance(value, str):
-            return value.strip().lower()
-        return value
-
-
-class PresignedUploadResponse(BaseModel):
-    """Presigned PUT URL details returned to authorized uploaders."""
-
-    upload_url: str
-    object_key: str
-    expires_in_seconds: int
 
 
 def get_s3_client() -> S3ClientProtocol:
@@ -644,52 +615,3 @@ def resolve_attached_evidence_key(
         if stem:
             resolved = f"{stem}{target_extension}"
     return resolved
-
-
-def _resolve_evidence_bucket(current_settings: Settings) -> tuple[str, str]:
-    """Return the configured MinIO bucket and pending key prefix for complaint photos."""
-    target_bucket = current_settings.MINIO_BUCKET_EVIDENCES.strip()
-    if not target_bucket:
-        raise HTTPException(
-            status_code=500,
-            detail="Evidence storage bucket is not configured.",
-        )
-    return target_bucket, PENDING_EVIDENCE_PREFIX
-
-
-router = APIRouter(prefix="/storage", tags=["Storage"])
-
-
-@router.post("/presigned-upload", response_model=PresignedUploadResponse)
-@limiter.limit("20/hour", key_func=get_user_or_ip_key)
-def request_presigned_upload(
-    request: Request,
-    payload: PresignedUploadRequest,
-    _current_user: CurrentUser,
-    s3_client: Annotated[S3ClientProtocol, Depends(get_s3_client)],
-) -> PresignedUploadResponse:
-    """Validate photo metadata and return a 180-second presigned MinIO PUT URL.
-
-    The caller must execute the HTTP PUT using the exact byte size and lowercase
-    Content-Type header signed in the returned URL.
-    """
-    _ = request
-    current_settings = get_settings()
-    target_bucket, target_prefix = _resolve_evidence_bucket(current_settings)
-
-    try:
-        result = generate_presigned_upload(
-            mime_type=payload.mime_type,
-            file_size_bytes=payload.file_size_bytes,
-            bucket=target_bucket,
-            prefix=target_prefix,
-            client=s3_client,
-        )
-    except UploadValidationError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-
-    return PresignedUploadResponse(
-        upload_url=result.upload_url,
-        object_key=result.object_key,
-        expires_in_seconds=result.expires_in_seconds,
-    )

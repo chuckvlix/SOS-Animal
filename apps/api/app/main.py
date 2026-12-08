@@ -10,9 +10,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.config import Settings, settings
 from app.core.database import SessionDep
 from app.core.rate_limit import limiter, rate_limit_exceeded_handler
-from app.core.storage import router as storage_router
 from app.modules.auth.router import router as auth_router
 from app.modules.complaints.router import router as complaints_router
+from app.modules.storage.router import router as storage_router
 
 
 class HealthResponse(BaseModel):

@@ -45,10 +45,11 @@ apps/api/app/
 │   ├── database.py        # Engine y sesión de PostgreSQL (SQLModel)
 │   ├── security.py        # Creación/verificación de JWT y hashing con pwdlib (Argon2)
 │   ├── dependencies.py    # get_current_user y require_role(["admin"])
-│   └── storage.py         # Cliente boto3/MinIO y generador de Presigned URLs
+│   └── storage.py         # Cliente boto3/MinIO, Pillow y helpers de URLs pre-firmadas
 ├── modules/
 │   ├── auth/              # Registro ligero, login OAuth2, perfilamiento progresivo y gestión de usuarios
-│   └── complaints/        # Catálogo penal/municipal, borrador/emisión inmutable, anexo fotográfico y PDF
+│   ├── complaints/        # Catálogo penal/municipal, borrador/emisión inmutable, anexo fotográfico y PDF
+│   └── storage/           # Emisión de URLs pre-firmadas de subida (`/api/v1/storage/presigned-upload`)
 └── templates/
     └── complaint_pdf.html # Plantilla HTML/CSS (con Anexo Fotográfico) renderizada por WeasyPrint
 ```

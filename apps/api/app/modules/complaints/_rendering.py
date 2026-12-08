@@ -2,7 +2,6 @@
 
 import base64
 import re
-import textwrap
 import uuid
 from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
@@ -28,6 +27,11 @@ from app.modules.complaints._helpers import (
     _get_complaint_or_404,
     _resolve_accused_parties_for_render,
     _resolve_witnesses_for_render,
+)
+from app.modules.complaints._pdf_fallback import (
+    FallbackPdfContext,
+    FallbackPdfEvidence,
+    render_minimal_pdf_from_context,
 )
 from app.modules.complaints.models import (
     Complaint,
@@ -99,22 +103,6 @@ class _RestrictedURLFetcher:
 
 
 _restricted_url_fetcher = _RestrictedURLFetcher()
-
-
-def _escape_pdf_text(text: str) -> str:
-    ascii_safe = text.encode("latin-1", "replace").decode("latin-1")
-    return ascii_safe.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
-
-
-def _wrap_pdf_lines(raw_lines: list[str], width: int = 84) -> list[str]:
-    wrapped: list[str] = []
-    for raw in raw_lines:
-        for segment in raw.split("\n"):
-            if not segment.strip():
-                wrapped.append("")
-            else:
-                wrapped.extend(textwrap.wrap(segment, width=width) or [""])
-    return wrapped
 
 
 def _format_spanish_long_date(value: date | datetime | None, fallback: str = "") -> str:
@@ -197,15 +185,13 @@ def _format_accused_petitorio_text(accused_parties: list[dict[str, str | None]])
     return f"{', '.join(names[:-1])} y {names[-1]}"
 
 
-def _build_minimal_pdf_bytes(
+def _build_document_context(
     *,
-    tracking_code: str,
     owner: User,
     complaint: Complaint,
     category: OffenseCategory,
-) -> bytes:
-    """Generate a valid PDF fallback matching the formal complaint document layout."""
-    _ = tracking_code  # Keep signature compatibility; tracking code is omitted from body.
+) -> FallbackPdfContext:
+    """Build shared formatted document context used by HTML and dev PDF fallback renderers."""
     authority_header = (
         _TARGET_AUTHORITY_RECIPIENTS.get(complaint.target_authority)
         if complaint.target_authority is not None
@@ -215,167 +201,55 @@ def _build_minimal_pdf_bytes(
     witnesses = _resolve_witnesses_for_render(complaint)
     otrosies = _build_otrosies(complaint=complaint, witnesses=witnesses)
     offense_crime_label, penal_article_label = _resolve_offense_legal_labels(category)
-    ci_display = _format_ci_display(owner.ci_number)
-    incident_date_long = _format_spanish_long_date(complaint.incident_date)
-    document_date_long = _format_spanish_long_date(complaint.submitted_at or utc_now())
-    accused_petitorio_text = _format_accused_petitorio_text(accused_parties)
-    otrosies_heading = "Otrosí. -" if len(otrosies) == 1 else "Otrosíes. -"
-
-    raw_lines = [
-        authority_header,
-        f"Denuncia por {offense_crime_label}",
-        otrosies_heading,
-        (
-            f"{owner.full_name}, mayor de edad, con cédula de identidad N° {ci_display}, "
-            f"vecino(a) de esta ciudad, con domicilio real en {owner.address or 'No registrado'}, "
-            "y hábil por derecho, presentándome ante su autoridad con respeto expongo y pido:"
-        ),
-        "I. RELACIÓN FÁCTICA. -",
-        complaint.description,
-        f"El hecho se produjo en fecha {incident_date_long} en {complaint.incident_address}.",
-    ]
-    if complaint.latitude is not None and complaint.longitude is not None:
-        raw_lines.append(
-            f"Coordenadas GPS de referencia: Latitud {complaint.latitude}, "
-            f"Longitud {complaint.longitude}."
-        )
-
-    raw_lines.extend(
-        [
-            "II. ANIMAL(ES) AFECTADO(S). -",
-            complaint.animal_description or "No especificado.",
-            "III. PRESUNTO RESPONSABLE. -",
-        ]
-    )
-    if accused_parties:
-        for idx, person in enumerate(accused_parties, start=1):
-            addr_part = (
-                f", con domicilio en {person['address']}"
-                if person.get("address")
-                else ", con domicilio desconocido"
-            )
-            raw_lines.append(f"{idx}. {person['full_name']}{addr_part}.")
-    else:
-        raw_lines.append("Autor o autores por identificar.")
-
-    raw_lines.append("IV. FUNDAMENTACIÓN LEGAL. -")
-    raw_lines.extend(
+    legal_basis_paragraphs = [
         paragraph.strip() for paragraph in category.legal_basis.split("\n\n") if paragraph.strip()
-    )
-
-    raw_lines.extend(
-        [
-            "V. PETITORIO. -",
-            (
-                "Por lo expuesto y al amparo de los Arts. 284 y 285 del Código de Procedimiento "
-                "Penal y del Art. 5, parágrafo I, inciso d, de la Ley N° 700, formulo DENUNCIA "
-                f"en contra de {accused_petitorio_text} por el presunto delito de "
-                f"{offense_crime_label}, tipificado y sancionado por el {penal_article_label} del "
-                "Código Penal, solicitando a su autoridad admitir la presente denuncia y disponer "
-                "el inicio de la investigación."
-            ),
-            "Justicia",
-        ]
-    )
-
-    for otrosi in otrosies:
-        kind = otrosi["kind"]
-        num = otrosi["number"]
-        title = otrosi["title"]
-        if kind == "EVIDENCE":
-            raw_lines.append(
-                f"Otrosí {num} ({title}). - Me permito adjuntar {otrosi['count']} fotografía(s) "
-                "del hecho descrito (ver Anexo Fotográfico)."
-            )
-        elif kind == "WITNESSES":
-            raw_lines.append(
-                f"Otrosí {num} ({title}). - Conforme a ley, ofrezco en calidad de testigo(s) a:"
-            )
-            witness_items = otrosi["items"]
-            assert isinstance(witness_items, list)
-            for witness in witness_items:
-                raw_lines.append(
-                    f"- {witness['full_name']}, vecino(a) de esta ciudad y hábil por derecho."
-                )
-        else:
-            raw_lines.append(
-                f"Otrosí {num} ({title}). - Declaro bajo juramento que los hechos descritos "
-                "corresponden a lo que personalmente observé, asumiendo las responsabilidades que "
-                "la ley establece en caso de denuncia falsa."
-            )
-
-    raw_lines.extend(
-        [
-            f"Sucre, {document_date_long}.",
-            owner.full_name,
-            f"C.I. N° {ci_display}",
-            "DENUNCIANTE",
-        ]
-    )
-
-    if complaint.evidences:
-        raw_lines.append("ANEXO FOTOGRAFICO")
-        for idx, item in enumerate(complaint.evidences, start=1):
-            raw_lines.append(f"- Fotografia {idx}: {item.object_key} ({item.mime_type})")
-
-    all_lines = _wrap_pdf_lines(raw_lines, width=80)
-    lines_per_page = 48
-    pages = [
-        all_lines[idx : idx + lines_per_page]
-        for idx in range(0, max(1, len(all_lines)), lines_per_page)
     ]
-
-    page_obj_nums = [4 + idx * 2 for idx in range(len(pages))]
-    kids_ref = " ".join(f"{num} 0 R" for num in page_obj_nums)
-    objects: list[bytes] = [
-        b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
-        f"2 0 obj\n<< /Type /Pages /Kids [{kids_ref}] /Count {len(pages)} >>\nendobj\n".encode(
-            "ascii"
-        ),
-        b"3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+    evidences: list[FallbackPdfEvidence] = [
+        {
+            "evidence_type": item.evidence_type.value,
+            "object_key": item.object_key,
+            "mime_type": item.mime_type,
+        }
+        for item in complaint.evidences
     ]
+    return {
+        "authority_header": authority_header,
+        "offense_crime_label": offense_crime_label,
+        "penal_article_label": penal_article_label,
+        "otrosies_heading": "Otrosí. -" if len(otrosies) == 1 else "Otrosíes. -",
+        "full_name": owner.full_name,
+        "ci_display": _format_ci_display(owner.ci_number),
+        "address": owner.address or "No registrado",
+        "legal_basis_paragraphs": legal_basis_paragraphs,
+        "incident_date_long": _format_spanish_long_date(complaint.incident_date),
+        "incident_address": complaint.incident_address,
+        "latitude": complaint.latitude,
+        "longitude": complaint.longitude,
+        "accused_parties": accused_parties,
+        "accused_petitorio_text": _format_accused_petitorio_text(accused_parties),
+        "animal_description": complaint.animal_description or "No especificado.",
+        "otrosies": otrosies,
+        "document_date_long": _format_spanish_long_date(complaint.submitted_at or utc_now()),
+        "description": complaint.description,
+        "evidences": evidences,
+    }
 
-    for idx, page_lines in enumerate(pages):
-        page_num = 4 + idx * 2
-        content_num = 5 + idx * 2
-        ops = ["BT", "/F1 10 Tf", "99 836 Td", "15 TL"]
-        for line_idx, line in enumerate(page_lines):
-            prefix = "" if line_idx == 0 else "T* "
-            ops.append(f"{prefix}({_escape_pdf_text(line)}) Tj")
-        ops.append("ET")
-        stream_bytes = "\n".join(ops).encode("latin-1")
-        objects.append(
-            (
-                f"{page_num} 0 obj\n"
-                f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 935] "
-                f"/Resources << /Font << /F1 3 0 R >> >> /Contents {content_num} 0 R >>\n"
-                f"endobj\n"
-            ).encode("ascii")
-        )
-        objects.append(
-            f"{content_num} 0 obj\n<< /Length {len(stream_bytes)} >>\nstream\n".encode("ascii")
-            + stream_bytes
-            + b"\nendstream\nendobj\n"
-        )
 
-    output = bytearray(b"%PDF-1.4\n")
-    offsets: list[int] = [0]
-    for obj in objects:
-        offsets.append(len(output))
-        output.extend(obj)
-
-    xref_offset = len(output)
-    output.extend(f"xref\n0 {len(offsets)}\n".encode("ascii"))
-    output.extend(b"0000000000 65535 f \n")
-    for offset in offsets[1:]:
-        output.extend(f"{offset:010d} 00000 n \n".encode("ascii"))
-    output.extend(
-        (
-            f"trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\n"
-            f"startxref\n{xref_offset}\n%%EOF\n"
-        ).encode("ascii")
+def _build_minimal_pdf_bytes(
+    *,
+    tracking_code: str,
+    owner: User,
+    complaint: Complaint,
+    category: OffenseCategory,
+) -> bytes:
+    """Generate a valid PDF fallback matching the formal complaint document layout."""
+    _ = tracking_code  # Keep signature compatibility; tracking code is omitted from body.
+    context = _build_document_context(
+        owner=owner,
+        complaint=complaint,
+        category=category,
     )
-    return bytes(output)
+    return render_minimal_pdf_from_context(context)
 
 
 def _build_photo_annex_items(
@@ -459,50 +333,18 @@ def render_complaint_html(
         s3_client=s3_client,
         embed_base64=embed_photos_as_data_uri,
     )
-    authority_header = (
-        _TARGET_AUTHORITY_RECIPIENTS.get(complaint.target_authority)
-        if complaint.target_authority is not None
-        else None
-    ) or _PENDING_AUTHORITY_RECIPIENT
-    accused_parties = _resolve_accused_parties_for_render(complaint)
-    witnesses = _resolve_witnesses_for_render(complaint)
-    otrosies = _build_otrosies(complaint=complaint, witnesses=witnesses)
-    offense_crime_label, penal_article_label = _resolve_offense_legal_labels(category)
-    legal_basis_paragraphs = [
-        paragraph.strip() for paragraph in category.legal_basis.split("\n\n") if paragraph.strip()
-    ]
+    context = _build_document_context(
+        owner=owner,
+        complaint=complaint,
+        category=category,
+    )
 
     template = _JINJA_ENV.get_template("complaint_pdf.html")
     return template.render(
-        authority_header=authority_header,
-        offense_crime_label=offense_crime_label,
-        penal_article_label=penal_article_label,
-        otrosies_heading="Otrosí. -" if len(otrosies) == 1 else "Otrosíes. -",
-        full_name=owner.full_name,
-        ci_display=_format_ci_display(owner.ci_number),
-        address=owner.address or "No registrado",
+        **context,
         main_type=category.main_type.value,
         subtype_name=category.subtype_name,
         legal_basis=category.legal_basis,
-        legal_basis_paragraphs=legal_basis_paragraphs,
-        incident_date_long=_format_spanish_long_date(complaint.incident_date),
-        incident_address=complaint.incident_address,
-        latitude=complaint.latitude,
-        longitude=complaint.longitude,
-        accused_parties=accused_parties,
-        accused_petitorio_text=_format_accused_petitorio_text(accused_parties),
-        animal_description=complaint.animal_description or "No especificado.",
-        otrosies=otrosies,
-        document_date_long=_format_spanish_long_date(complaint.submitted_at or utc_now()),
-        description=complaint.description,
-        evidences=[
-            {
-                "evidence_type": item.evidence_type.value,
-                "object_key": item.object_key,
-                "mime_type": item.mime_type,
-            }
-            for item in complaint.evidences
-        ],
         photo_annex=photo_annex,
     )
 

@@ -58,6 +58,12 @@ from app.modules.complaints._helpers import (
 from app.modules.complaints._helpers import (
     _resolve_witnesses_for_render as _resolve_witnesses_for_render,
 )
+from app.modules.complaints._pdf_fallback import (
+    _escape_pdf_text as _escape_pdf_text,
+)
+from app.modules.complaints._pdf_fallback import (
+    _wrap_pdf_lines as _wrap_pdf_lines,
+)
 from app.modules.complaints._rendering import (
     _ALLOWED_DATA_IMAGE_PREFIXES as _ALLOWED_DATA_IMAGE_PREFIXES,
 )
@@ -87,9 +93,6 @@ from app.modules.complaints._rendering import (
     _build_photo_annex_items as _build_photo_annex_items,
 )
 from app.modules.complaints._rendering import (
-    _escape_pdf_text as _escape_pdf_text,
-)
-from app.modules.complaints._rendering import (
     _format_accused_petitorio_text as _format_accused_petitorio_text,
 )
 from app.modules.complaints._rendering import (
@@ -109,9 +112,6 @@ from app.modules.complaints._rendering import (
 )
 from app.modules.complaints._rendering import (
     _RestrictedURLFetcher as _RestrictedURLFetcher,
-)
-from app.modules.complaints._rendering import (
-    _wrap_pdf_lines as _wrap_pdf_lines,
 )
 from app.modules.complaints._rendering import (
     get_complaint_preview as get_complaint_preview,
