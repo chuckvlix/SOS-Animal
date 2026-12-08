@@ -1,0 +1,303 @@
+---
+import { CLOSING_CTA_CONTENT } from "../../data/landing";
+import type { ClosingCtaContent } from "../../types/ui";
+import Icon from "../ui/Icon.astro";
+import SectionDivider from "../ui/SectionDivider.astro";
+
+interface Props {
+  content?: ClosingCtaContent;
+}
+
+const { content = CLOSING_CTA_CONTENT } = Astro.props;
+---
+
+<section
+  aria-labelledby="closing-cta-heading"
+  class="relative bg-gradient-to-b from-secondary-soft/35 via-primary-soft/25 to-bg-surface"
+>
+  <SectionDivider variant="wave-gentle" position="top" class="text-bg-surface" />
+  <div class="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8 lg:py-16">
+    <div class="grid items-center gap-8 lg:grid-cols-12 lg:gap-10">
+      <div class="min-w-0 lg:col-span-5">
+        <div class="relative mx-auto max-w-md p-3">
+          <div
+            aria-hidden="true"
+            class="absolute -left-1 top-6 h-24 w-24 rounded-full bg-secondary-soft"
+          >
+          </div>
+          <div
+            aria-hidden="true"
+            class="absolute -right-1 bottom-4 h-28 w-28 rounded-full bg-primary-soft"
+          >
+          </div>
+
+          <div class="relative overflow-hidden rounded-[2rem] border-4 border-bg-surface bg-bg-canvas shadow-sm">
+            <img
+              src={content.image.src}
+              srcset={content.image.srcSet}
+              sizes={content.image.sizes}
+              alt={content.image.alt}
+              width={content.image.width}
+              height={content.image.height}
+              loading="lazy"
+              decoding="async"
+              class="aspect-[3/2] w-full object-cover"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div class="min-w-0 lg:col-span-7">
+        <h2
+          id="closing-cta-heading"
+          class="mt-0 font-display text-2xl font-bold leading-snug text-text-primary lg:text-3xl"
+        >
+          {content.title}
+        </h2>
+
+        {
+          content.paragraphs.map((paragraph) => (
+            <p class="mt-3 mb-4 text-sm leading-relaxed text-text-secondary sm:text-base">
+              {paragraph}
+            </p>
+          ))
+        }
+
+        <div class="mt-6">
+          <button
+            type="button"
+            data-share-platform
+            class="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-full border border-primary bg-primary-soft px-5 py-2.5 text-center text-sm font-semibold text-primary transition-colors hover:bg-primary hover:text-white"
+          >
+            <Icon name="share" class="h-4 w-4" />
+            <span>{content.shareLabel}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <dialog
+    id="share-platform-dialog"
+    closedby="any"
+    aria-labelledby="share-dialog-title"
+    class="w-full max-w-md rounded-3xl border border-border bg-bg-surface p-0 text-text-primary shadow-xl"
+  >
+    <div class="p-6">
+      <div class="flex items-start justify-between gap-4">
+        <div>
+          <h2 id="share-dialog-title" class="m-0 font-display text-lg font-bold text-text-primary">
+            Compartir SOS Animal Sucre
+          </h2>
+          <p class="mt-1 mb-0 text-sm leading-relaxed text-text-secondary">
+            Ayuda a que más personas conozcan cómo actuar frente al maltrato animal.
+          </p>
+        </div>
+
+        <form method="dialog">
+          <button
+            type="submit"
+            value="close"
+            autofocus
+            aria-label="Cerrar ventana"
+            class="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border bg-bg-canvas text-text-secondary transition-colors hover:bg-slate-100 hover:text-text-primary"
+          >
+            <Icon name="close" class="h-4 w-4" />
+          </button>
+        </form>
+      </div>
+
+      <div class="mt-5 grid gap-3 sm:grid-cols-2">
+        <a
+          href="https://wa.me/"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-share-whatsapp
+          class="inline-flex min-h-[48px] items-center justify-center gap-2.5 rounded-2xl border border-border bg-bg-canvas px-4 py-3 text-sm font-semibold text-text-primary no-underline transition-colors hover:border-secondary hover:bg-secondary-soft/40"
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            class="h-5 w-5 shrink-0 text-[#15803D]"
+            fill="currentColor"
+          >
+            <path d="M12 2a9.9 9.9 0 0 0-8.5 15l-1.1 4.1 4.2-1.1A10 10 0 1 0 12 2Zm0 18a8 8 0 0 1-4.1-1.1l-.3-.2-2.5.7.7-2.4-.2-.3A8 8 0 1 1 12 20Zm4.4-5.9c-.2-.1-1.4-.7-1.6-.8-.2-.1-.4-.1-.5.1l-.7.9c-.1.2-.3.2-.5.1a6.6 6.6 0 0 1-1.9-1.2 7.2 7.2 0 0 1-1.3-1.7c-.1-.2 0-.4.1-.5l.4-.5.2-.4v-.4l-.7-1.7c-.2-.4-.4-.4-.5-.4h-.5a.9.9 0 0 0-.7.3 2.8 2.8 0 0 0-.9 2.1c0 1.2.9 2.4 1 2.6.1.2 1.8 2.8 4.4 3.9.6.3 1.1.4 1.5.5.6.2 1.2.2 1.6.1.5-.1 1.4-.6 1.6-1.1.2-.5.2-1 .1-1.1 0-.1-.2-.2-.4-.3Z" />
+          </svg>
+          <span>WhatsApp</span>
+        </a>
+
+        <a
+          href="https://www.facebook.com/sharer/sharer.php"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-share-facebook
+          class="inline-flex min-h-[48px] items-center justify-center gap-2.5 rounded-2xl border border-border bg-bg-canvas px-4 py-3 text-sm font-semibold text-text-primary no-underline transition-colors hover:border-primary hover:bg-primary-soft/40"
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            class="h-5 w-5 shrink-0 text-[#1D4ED8]"
+            fill="currentColor"
+          >
+            <path d="M13.5 22v-8h2.7l.4-3h-3.1V9.1c0-.9.3-1.5 1.6-1.5h1.6V4.9c-.3 0-1.3-.1-2.4-.1-2.4 0-4 1.4-4 4.1V11H7.7v3h2.6v8h3.2Z" />
+          </svg>
+          <span>Facebook</span>
+        </a>
+      </div>
+
+      <div class="mt-4 rounded-2xl border border-border bg-bg-canvas p-3">
+        <p class="m-0 text-xs font-medium text-text-secondary">Enlace de la plataforma</p>
+        <div class="mt-2 flex items-center gap-2">
+          <span
+            data-share-url-preview
+            class="min-w-0 flex-1 truncate rounded-xl border border-border bg-bg-surface px-3 py-2 text-xs font-medium text-text-primary select-all"
+          ></span>
+          <button
+            type="button"
+            data-copy-share-link
+            class="inline-flex min-h-[40px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-primary-hover"
+          >
+            <Icon name="copy" class="h-3.5 w-3.5" />
+            <span>Copiar enlace</span>
+          </button>
+        </div>
+        <p
+          role="status"
+          data-copy-status
+          class="mt-2 mb-0 min-h-[1rem] text-xs font-medium text-secondary-text opacity-0 transition-opacity data-[visible]:opacity-100"
+        ></p>
+      </div>
+    </div>
+  </dialog>
+</section>
+
+<script>
+  const dialog = document.getElementById("share-platform-dialog");
+  const shareButton = document.querySelector<HTMLButtonElement>("button[data-share-platform]");
+  const copyButton = document.querySelector<HTMLButtonElement>("button[data-copy-share-link]");
+  const copyStatusEl = document.querySelector<HTMLElement>("[data-copy-status]");
+  const whatsappLink = document.querySelector<HTMLAnchorElement>("a[data-share-whatsapp]");
+  const facebookLink = document.querySelector<HTMLAnchorElement>("a[data-share-facebook]");
+  const urlPreviewEl = document.querySelector<HTMLElement>("[data-share-url-preview]");
+
+  const SHARE_TITLE = "SOS Animal Sucre";
+  const SHARE_TEXT =
+    "Plataforma ciudadana gratuita para denunciar el maltrato animal y ubicar centros veterinarios en Sucre.";
+
+  let copyTimer: number | undefined;
+  let lastStatusMessage = "";
+
+  function getShareUrl(): string {
+    return window.location.origin;
+  }
+
+  function syncShareLinks(): void {
+    const shareUrl = getShareUrl();
+    if (urlPreviewEl) {
+      urlPreviewEl.textContent = shareUrl;
+    }
+    if (whatsappLink) {
+      whatsappLink.href = `https://wa.me/?text=${encodeURIComponent(`${SHARE_TEXT} ${shareUrl}`)}`;
+    }
+    if (facebookLink) {
+      facebookLink.href = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`;
+    }
+  }
+
+  function showCopyFeedback(message: string): void {
+    if (!copyStatusEl) return;
+
+    if (copyTimer !== undefined) {
+      window.clearTimeout(copyTimer);
+    }
+
+    const nextMessage = message === lastStatusMessage ? `${message}\u00A0` : message;
+    lastStatusMessage = message;
+
+    copyStatusEl.textContent = "";
+    copyStatusEl.setAttribute("data-visible", "");
+    window.requestAnimationFrame(() => {
+      copyStatusEl.textContent = nextMessage;
+    });
+
+    copyTimer = window.setTimeout(() => {
+      copyStatusEl.removeAttribute("data-visible");
+      copyStatusEl.textContent = "";
+    }, 2500);
+  }
+
+  function openShareDialog(): void {
+    if (!(dialog instanceof HTMLDialogElement)) return;
+    syncShareLinks();
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+  }
+
+  if (dialog instanceof HTMLDialogElement) {
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      const isOutsideDialog = (event: PointerEvent): boolean => {
+        const rect = dialog.getBoundingClientRect();
+        return (
+          event.clientX < rect.left ||
+          event.clientX > rect.right ||
+          event.clientY < rect.top ||
+          event.clientY > rect.bottom
+        );
+      };
+
+      let pressedOutside = false;
+      dialog.addEventListener("pointerdown", (event) => {
+        pressedOutside = isOutsideDialog(event);
+      });
+      dialog.addEventListener("pointerup", (event) => {
+        if (pressedOutside && isOutsideDialog(event)) {
+          dialog.close();
+        }
+        pressedOutside = false;
+      });
+    }
+
+    dialog.addEventListener("close", () => {
+      dialog.returnValue = "";
+      if (copyTimer !== undefined) {
+        window.clearTimeout(copyTimer);
+      }
+      if (copyStatusEl) {
+        copyStatusEl.removeAttribute("data-visible");
+        copyStatusEl.textContent = "";
+      }
+    });
+  }
+
+  shareButton?.addEventListener("click", async () => {
+    const shareUrl = getShareUrl();
+    const isCoarsePointer = window.matchMedia("(pointer: coarse)").matches;
+
+    if (isCoarsePointer && typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          title: SHARE_TITLE,
+          text: SHARE_TEXT,
+          url: shareUrl,
+        });
+        return;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          return;
+        }
+      }
+    }
+
+    openShareDialog();
+  });
+
+  copyButton?.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(getShareUrl());
+      showCopyFeedback("¡Enlace copiado al portapapeles!");
+    } catch {
+      showCopyFeedback("No se pudo copiar el enlace.");
+    }
+  });
+</script>

@@ -1,5 +1,5 @@
 import type {
-  AboutMissionContent,
+  ClosingCtaContent,
   CommunityHighlight,
   HeroContent,
   ProcessStep,
@@ -9,7 +9,7 @@ export const HERO_CONTENT: HeroContent = {
   titleStart: "Protege y defiende a",
   titleHighlight: "los animales",
   description:
-    "¿Presenciaste un caso de maltrato animal o biocidio? Actúa ahora y genera tu denuncia en 5 pasos, o ubica de inmediato un centro veterinario de urgencia.",
+    "¿Presenciaste un caso de maltrato animal o biocidio? Actúa ahora y genera tu denuncia paso a paso, o ubica de inmediato un centro veterinario de urgencia.",
   primaryCta: {
     label: "Denunciar Maltrato (SOS)",
     href: "/denunciar",
@@ -26,21 +26,13 @@ export const HERO_CONTENT: HeroContent = {
   }
 };
 
-export const ABOUT_MISSION_CONTENT: AboutMissionContent = {
-  titleStart: "Porque cada vida merece",
-  titleHighlight: "respeto y justicia",
-  description:
-    "SOS Animal reúne orientación jurídica, educación preventiva en un espacio claro y un directorio georreferenciado de Zoonosis y centros veterinarios accesibles para toda la población.",
-  points: [
-    "Acceso inmediato a normativa, mapas y educación",
-    "Ruta guiada en 5 pasos para generar tu Documento de Denuncia",
-    "Red de Zoonosis (CEMZOO) y clínicas veterinarias",
-    "Información sobre campañas de vacunación y esterilización",
+export const CLOSING_CTA_CONTENT: ClosingCtaContent = {
+  title: "Tu acción puede cambiar una vida hoy",
+  paragraphs: [
+    "Ya sea denunciando una injusticia, compartiendo esta plataforma con tus vecinos o informándote sobre cuidado responsable, cada paso suma para erradicar el maltrato animal en Sucre.",
+    "Te invitamos a utilizar estas herramientas, compartirlas con tu entorno y ser parte activa de una ciudad más justa y empática.",
   ],
-  cta: {
-    label: "Conocer marco legal",
-    href: "/normativa",
-  },
+  shareLabel: "Compartir plataforma",
   image: {
     src: "/images/about-mission-960.webp",
     srcSet: "/images/about-mission-640.webp 640w, /images/about-mission-960.webp 960w",
@@ -54,48 +46,27 @@ export const ABOUT_MISSION_CONTENT: AboutMissionContent = {
 export const COMPLAINT_PROCESS_STEPS: readonly ProcessStep[] = [
   {
     stepNumber: "01",
-    title: "Tipifica el caso",
+    title: "Relata los hechos con guía paso a paso",
     description:
-      "Elige entre Maltrato (Art. 350 bis) o Biocidio (Art. 350 ter) y consulta la ficha jurídica correspondiente.",
-    tag: "Paso 1",
+      "Responde preguntas claras sobre lo ocurrido: fecha, lugar, descripción de los hechos. No necesitas conocimientos jurídicos previos.",
     icon: "sos",
     accent: "sos",
   },
   {
     stepNumber: "02",
-    title: "Registra los hechos",
+    title: "Descarga e imprime tu documento",
     description:
-      "Indica fecha, dirección, ubicación opcional en mapa, datos de denunciado(s), relato y descripción del animal.",
-    tag: "Paso 2",
-    icon: "map",
-    accent: "secondary",
+      "La plataforma organiza tu información en un formato de denuncia formal y coherente listo para imprimir y firmar.",
+    icon: "cases",
+    accent: "primary",
   },
   {
     stepNumber: "03",
-    title: "Adjunta pruebas",
+    title: "Preséntalo ante las autoridades",
     description:
-      "Incluye testigos opcionales y hasta 3 fotografías de respaldo para el Anexo Fotográfico.",
-    tag: "Paso 3",
-    icon: "shield",
-    accent: "secondary",
-  },
-  {
-    stepNumber: "04",
-    title: "Tus datos y revisión",
-    description:
-      "Completa tu identidad, elige Fiscalía o FELCDA y revisa la vista previa oficial del documento.",
-    tag: "Paso 4",
+      "Te indicamos ante qué instancia corresponde presentar tu denuncia en Sucre para que el caso siga su curso legal.",
     icon: "legal",
-    accent: "primary",
-  },
-  {
-    stepNumber: "05",
-    title: "Imprime o descarga tu PDF",
-    description:
-      "Emite tu Documento de Denuncia, imprímelo o descárgalo y revisa dónde presentarlo presencialmente.",
-    tag: "Paso 5",
-    icon: "cases",
-    accent: "primary",
+    accent: "secondary",
   },
 ];
 
@@ -103,7 +74,7 @@ export const COMMUNITY_HIGHLIGHTS: readonly CommunityHighlight[] = [
   {
     title: "Centros de atención veterinaria y dónde denunciar",
     description:
-      "Consulta el mapa interactivo con CEMZOO, clínicas veterinarias con urgencias e instituciones públicas receptoras de denuncias en Sucre.",
+      "Explora el mapa interactivo de Sucre con veterinarias e instituciones de apoyo para saber exactamente a dónde acudir.",
     href: "/centros-de-atencion",
     ctaLabel: "Explorar centros de atención",
     image: {
@@ -116,7 +87,7 @@ export const COMMUNITY_HIGHLIGHTS: readonly CommunityHighlight[] = [
   {
     title: "Cuidado de mascotas y cartillas de vacunas",
     description:
-      "Encuentra información didáctica sobre cuidados preventivos, esterilización, vacunación por edades y cartillas descargables en PDF.",
+      "Encuentra información didáctica sobre cuidados, vacunación por edades y esterilización en cartillas descargables.",
     href: "/salud-y-vacunas",
     ctaLabel: "Ver cuidados y cartillas",
     image: {
@@ -129,7 +100,7 @@ export const COMMUNITY_HIGHLIGHTS: readonly CommunityHighlight[] = [
   {
     title: "Derechos, responsabilidades y normativa vigente",
     description:
-      "Conoce los derechos reconocidos por ley, las obligaciones de tenencia responsable y los documentos oficiales disponibles.",
+      "Conoce los derechos reconocidos por ley, las obligaciones de tenencia responsable y la normativa oficial.",
     href: "/normativa",
     ctaLabel: "Conocer normativa y derechos",
     image: {

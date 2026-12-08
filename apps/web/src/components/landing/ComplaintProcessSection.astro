@@ -6,11 +6,13 @@ import Icon from "../ui/Icon.astro";
 interface Props {
   steps?: readonly ProcessStep[];
   heading?: string;
+  description?: string;
 }
 
 const {
   steps = COMPLAINT_PROCESS_STEPS,
-  heading = "¿Cómo funciona la Ruta Digital de Denuncia?",
+  heading = "Denunciar el maltrato no debería ser complicado",
+  description = "Muchas personas presencian situaciones de crueldad o biocidio, pero no denuncian porque desconocen cómo redactar una denuncia o a qué institución acudir. En SOS Animal Sucre eliminamos esa barrera para que puedas actuar con respaldo y seguridad.",
 } = Astro.props;
 
 const MEDALLION_STYLES: Record<AccentTone, string> = {
@@ -24,23 +26,23 @@ const MEDALLION_STYLES: Record<AccentTone, string> = {
   steps.length > 0 && (
     <section class="bg-bg-surface">
       <div class="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8 lg:py-16">
-        <div class="mx-auto max-w-2xl text-center">
+        <div class="mx-auto max-w-3xl text-center">
         <h2 class="mt-0 font-display text-2xl font-bold text-text-primary lg:text-3xl">
           {heading}
         </h2>
-        <p class="mt-2 text-sm leading-relaxed text-text-secondary">
-          Prepara una denuncia formal con respaldo jurídico y evidencia organizada.
+        <p class="mt-2 mb-4 text-sm leading-relaxed text-text-secondary sm:text-base">
+          {description}
         </p>
       </div>
 
       <div class="relative mt-8">
         <div
           aria-hidden="true"
-          class="pointer-events-none absolute inset-x-16 top-10 hidden border-t-2 border-dashed border-border lg:block"
+          class="pointer-events-none absolute inset-x-[16.666%] top-10 hidden border-t-2 border-dashed border-border md:block"
         >
         </div>
 
-        <ol class="relative m-0 grid list-none gap-6 p-0 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
+        <ol class="relative m-0 grid list-none gap-6 p-0 md:grid-cols-3">
           {
             steps.map((step) => (
               <li class="flex min-w-0 flex-col items-center text-center">
@@ -56,11 +58,7 @@ const MEDALLION_STYLES: Record<AccentTone, string> = {
                   </span>
                 </div>
 
-                <span class="mt-4 rounded-full bg-bg-canvas px-2.5 py-0.5 text-xs font-medium text-text-secondary">
-                  {step.tag}
-                </span>
-
-                <h3 class="mt-2 font-display text-base font-semibold text-text-primary">
+                <h3 class="mt-4 font-display text-base font-semibold text-text-primary">
                   {step.title}
                 </h3>
 
