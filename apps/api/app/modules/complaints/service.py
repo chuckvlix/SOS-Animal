@@ -49,7 +49,6 @@ from app.modules.complaints._catalog import (
 )
 from app.modules.complaints._helpers import (
     _ensure_complaint_read_access,
-    _format_party_full_name,
     _get_complaint_or_404,
 )
 from app.modules.complaints._helpers import (
@@ -135,7 +134,6 @@ from app.modules.complaints.models import (
     EvidenceType,
 )
 from app.modules.complaints.schemas import (
-    DEFAULT_ACCUSED_NAME,
     TRACKING_CODE_PATTERN,
     AccusedParty,
     ComplaintCreateRequest,
@@ -173,32 +171,6 @@ def _ensure_mutable_draft(complaint: Complaint) -> None:
         )
 
 
-def _derive_legacy_accused_fields(
-    accused_parties: list[dict[str, str | None]],
-) -> tuple[str, str | None]:
-    if not accused_parties:
-        return DEFAULT_ACCUSED_NAME, None
-    names = [
-        _format_party_full_name(
-            str(item.get("first_name") or ""),
-            item.get("last_name"),
-        )
-        for item in accused_parties
-    ]
-    joined_names = "; ".join(name for name in names if name) or DEFAULT_ACCUSED_NAME
-    if len(joined_names) > 200:
-        joined_names = joined_names[:197].rstrip() + "..."
-    first_address = next(
-        (
-            str(item["address"]).strip()
-            for item in accused_parties
-            if item.get("address") and str(item["address"]).strip()
-        ),
-        None,
-    )
-    return joined_names, first_address
-
-
 def _serialize_accused_parties(items: list[AccusedParty]) -> list[dict[str, str | None]]:
     return [item.model_dump() for item in items]
 
@@ -217,11 +189,6 @@ def create_draft_complaint(
     _get_category_or_404(session, payload.offense_category_id, require_active=True)
     serialized_accused = _serialize_accused_parties(payload.accused_parties)
     serialized_witnesses = _serialize_witnesses(payload.witnesses)
-    if serialized_accused:
-        accused_name, accused_address = _derive_legacy_accused_fields(serialized_accused)
-    else:
-        accused_name = payload.accused_name
-        accused_address = payload.accused_address
 
     complaint = Complaint(
         user_id=current_user.id,
@@ -230,8 +197,6 @@ def create_draft_complaint(
         incident_address=payload.incident_address,
         latitude=payload.latitude,
         longitude=payload.longitude,
-        accused_name=accused_name,
-        accused_address=accused_address,
         accused_parties=serialized_accused,
         witnesses=serialized_witnesses,
         target_authority=payload.target_authority,
@@ -306,18 +271,6 @@ def update_draft_complaint(
         else:
             updates[field_name] = getattr(payload, field_name)
 
-    if "accused_parties" in updates:
-        parties_list = updates["accused_parties"]
-        assert isinstance(parties_list, list)
-        if parties_list:
-            derived_name, derived_addr = _derive_legacy_accused_fields(parties_list)
-            updates["accused_name"] = derived_name
-            updates["accused_address"] = derived_addr
-        else:
-            if "accused_name" not in payload.model_fields_set:
-                updates["accused_name"] = DEFAULT_ACCUSED_NAME
-            if "accused_address" not in payload.model_fields_set:
-                updates["accused_address"] = None
     update_result = session.execute(
         sa.update(Complaint)
         .where(
@@ -723,7 +676,7 @@ def submit_complaint(
                 submitted_at=submission_time,
                 status=ComplaintStatus.ENVIADA,
                 is_immutable=True,
-                pdf_url=object_key,
+                pdf_object_key=object_key,
             )
             .execution_options(synchronize_session=False)
         )
@@ -748,7 +701,7 @@ def submit_complaint(
         complaint.submitted_at = submission_time
         complaint.status = ComplaintStatus.ENVIADA
         complaint.is_immutable = True
-        complaint.pdf_url = object_key
+        complaint.pdf_object_key = object_key
 
         try:
             with session.no_autoflush:
@@ -807,12 +760,12 @@ def get_complaint_pdf_download_url(
     """Return a 180-second presigned GET URL for a submitted complaint's PDF."""
     complaint = _get_complaint_or_404(session, complaint_id)
     _ensure_complaint_read_access(complaint, current_user)
-    if not complaint.is_immutable or not complaint.pdf_url:
+    if not complaint.is_immutable or not complaint.pdf_object_key:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="PDF document is only available after the complaint has been submitted.",
         )
     try:
-        return generate_presigned_download(object_key=complaint.pdf_url, client=s3_client)
+        return generate_presigned_download(object_key=complaint.pdf_object_key, client=s3_client)
     except UploadValidationError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc

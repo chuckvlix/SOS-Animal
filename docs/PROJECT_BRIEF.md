@@ -84,7 +84,7 @@ sos-animal-sucre/
      * 5 modalidades de Biocidio (Art. 350 ter C.P.): *Biocidio por ensañamiento*, *Biocidio por motivos fútiles*, *Biocidio múltiple (varios animales)*, *Biocidio como consecuencia de maltrato*, *Biocidio por crueldad*.
    * `legal_basis`: Referencia a CPE (arts. 33 y 405), Ley N.° 700/2015, Código Penal (arts. 350 bis y 350 ter), D.S. N.° 4341/2020 y Ley Municipal N.° 252/2022 de Sucre.
 3. **`complaints` (Denuncias Generadas e Historial):**
-   * `id` (UUID), `tracking_code` (Unique, formato `SOS-000458-2026`, código de referencia documental generado al emitir el PDF), `user_id` (FK), `offense_category_id` (FK), `incident_date`, `incident_address`, `latitude`, `longitude`, `description` (relato de los hechos), `status` (`BORRADOR`, `ENVIADA`), `is_immutable` (Boolean), `pdf_url` (Key en MinIO), `created_at`, `submitted_at`.
+   * `id` (UUID), `tracking_code` (Unique, formato `SOS-000458-2026`, código de referencia documental generado al emitir el PDF), `user_id` (FK), `offense_category_id` (FK), `incident_date`, `incident_address`, `latitude`, `longitude`, `description` (relato de los hechos), `status` (`BORRADOR`, `ENVIADA`), `is_immutable` (Boolean), `pdf_object_key` (Key en MinIO), `created_at`, `submitted_at`.
 4. **`complaint_evidences` (Anexo Fotográfico — Máximo 3 Fotos por Denuncia):**
    * `id` (UUID), `complaint_id` (FK), `evidence_type` (`FOTO`), `object_key` (ruta en MinIO), `mime_type` (`image/jpeg`, `image/png`, `image/webp`), `file_size_bytes`, `created_at`.
 

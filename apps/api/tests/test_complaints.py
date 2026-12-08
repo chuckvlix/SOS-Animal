@@ -534,24 +534,26 @@ def test_draft_crud_validation_and_ownership_isolation(
     assert draft["is_immutable"] is False
     assert draft["tracking_code"] is None
     assert draft["offense_category"]["id"] == category_id
-    assert draft["accused_name"] == "Autor o autores"
-    assert draft["accused_address"] is None
+    assert draft["accused_parties"] == []
+    assert "accused_name" not in draft
+    assert "accused_address" not in draft
+    assert "pdf_url" not in draft
+    assert draft["pdf_object_key"] is None
     assert draft["animal_description"] == DEFAULT_ANIMAL_DESC
 
-    blank_accused = api_client.post(
+    legacy_post = api_client.post(
         "/api/v1/complaints",
         headers=owner_headers,
         json={
             "offense_category_id": category_id,
             "incident_date": _past_iso(),
             "incident_address": "Calle Junín 120",
-            "accused_name": "",
+            "accused_name": "Sospechoso legacy",
             "animal_description": DEFAULT_ANIMAL_DESC,
             "description": "Animal abandonado sin acceso a agua ni alimento.",
         },
     )
-    assert blank_accused.status_code == 201
-    assert blank_accused.json()["accused_name"] == "Autor o autores"
+    assert legacy_post.status_code == 422
 
     null_animal_patch = api_client.patch(
         f"/api/v1/complaints/{draft['id']}",
@@ -560,28 +562,23 @@ def test_draft_crud_validation_and_ownership_isolation(
     )
     assert null_animal_patch.status_code == 422
 
+    legacy_patch = api_client.patch(
+        f"/api/v1/complaints/{draft['id']}",
+        headers=owner_headers,
+        json={"accused_address": "Calle Junín N.º 120"},
+    )
+    assert legacy_patch.status_code == 422
+
     updated_extra = api_client.patch(
         f"/api/v1/complaints/{draft['id']}",
         headers=owner_headers,
         json={
-            "accused_name": "   ",
-            "accused_address": "Calle Junín N.º 120",
             "animal_description": "Perro mestizo mediano color café con collar azul",
         },
     )
     assert updated_extra.status_code == 200
     extra_json = updated_extra.json()
-    assert extra_json["accused_name"] == "Autor o autores"
-    assert extra_json["accused_address"] == "Calle Junín N.º 120"
     assert extra_json["animal_description"] == "Perro mestizo mediano color café con collar azul"
-
-    cleared_address = api_client.patch(
-        f"/api/v1/complaints/{draft['id']}",
-        headers=owner_headers,
-        json={"accused_address": "   "},
-    )
-    assert cleared_address.status_code == 200
-    assert cleared_address.json()["accused_address"] is None
 
     my_list = api_client.get("/api/v1/complaints/me", headers=owner_headers)
     assert my_list.status_code == 200
@@ -988,7 +985,8 @@ def test_submit_requires_complete_profile_then_locks_immutability_and_generates_
     assert sub_data["is_immutable"] is True
     assert sub_data["target_authority"] == "FELCDA"
     assert sub_data["tracking_code"] == f"SOS-000001-{year}"
-    assert sub_data["pdf_url"] == f"complaints/{draft_id}/SOS-000001-{year}.pdf"
+    assert "pdf_url" not in sub_data
+    assert sub_data["pdf_object_key"] == f"complaints/{draft_id}/SOS-000001-{year}.pdf"
     assert sub_data["submitted_at"] is not None
 
     draft_no_photos = _create_draft_via_api(api_client, headers, category_id)
@@ -1000,7 +998,7 @@ def test_submit_requires_complete_profile_then_locks_immutability_and_generates_
     assert submitted_no_photos.json()["status"] == "ENVIADA"
     assert submitted_no_photos.json()["evidences"] == []
 
-    uploaded = internal_s3.uploaded_objects[("sos-documents", sub_data["pdf_url"])]
+    uploaded = internal_s3.uploaded_objects[("sos-documents", sub_data["pdf_object_key"])]
     assert uploaded["ContentType"] == "application/pdf"
     assert uploaded["Body"].startswith(b"%PDF-")
 
@@ -1040,7 +1038,7 @@ def test_submit_requires_complete_profile_then_locks_immutability_and_generates_
     download = api_client.get(f"/api/v1/complaints/{draft_id}/pdf", headers=headers)
     assert download.status_code == 200
     dl_data = download.json()
-    assert dl_data["object_key"] == sub_data["pdf_url"]
+    assert dl_data["object_key"] == sub_data["pdf_object_key"]
     assert dl_data["expires_in_seconds"] == PRESIGNED_UPLOAD_EXPIRY_SECONDS
     assert public_s3.presigned_calls[-1]["ClientMethod"] == "get_object"
     assert public_s3.presigned_calls[-1]["Params"]["Bucket"] == "sos-documents"
@@ -1592,7 +1590,7 @@ def test_submit_resists_concurrent_race_conditions(
         )
         year = datetime.now(timezone(timedelta(hours=-4))).year
         assert retried.tracking_code == f"SOS-000002-{year}"
-        assert retried.pdf_url == f"complaints/{second_id}/SOS-000002-{year}.pdf"
+        assert retried.pdf_object_key == f"complaints/{second_id}/SOS-000002-{year}.pdf"
     assert len(s3.uploaded_objects) == s3_before + 1
     orphan_pdf_key = f"complaints/{second_id}/SOS-000001-{year}.pdf"
     assert ("sos-documents", orphan_pdf_key) not in s3.uploaded_objects
@@ -1671,8 +1669,8 @@ def test_multiple_accused_parties_witnesses_and_exclusive_target_authority_previ
     draft = draft_resp.json()
     draft_id = draft["id"]
     assert len(draft["accused_parties"]) == 2
-    assert draft["accused_name"] == "Juan Mendoza; Persona de polera roja"
-    assert draft["accused_address"] == "Calle Junin 45"
+    assert "accused_name" not in draft
+    assert "accused_address" not in draft
     assert draft["witnesses"] == []
     assert draft["target_authority"] == "FISCALIA"
 
@@ -1740,8 +1738,7 @@ def test_multiple_accused_parties_witnesses_and_exclusive_target_authority_previ
         json={"accused_parties": [], "witnesses": []},
     )
     assert cleared_accused.status_code == 200
-    assert cleared_accused.json()["accused_name"] == "Autor o autores"
-    assert cleared_accused.json()["accused_address"] is None
+    assert cleared_accused.json()["accused_parties"] == []
     assert cleared_accused.json()["witnesses"] == []
 
     submitted = api_client.post(f"/api/v1/complaints/{draft_id}/submit", headers=headers)
@@ -2175,3 +2172,115 @@ def test_submit_tracking_code_uses_bolivia_local_year(
     )
     assert submitted.status_code == 200, submitted.text
     assert submitted.json()["tracking_code"] == "SOS-000001-2026"
+
+
+def test_migration_0009_unifies_accused_parties_and_renames_pdf_object_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Migration 0009 backfills legacy accused columns, renames pdf_url, and reverses cleanly."""
+    import importlib
+    import json
+
+    from alembic.operations import Operations
+    from alembic.runtime.migration import MigrationContext
+
+    migration_0009 = importlib.import_module(
+        "migrations.versions.0009_unify_accused_parties_and_pdf_object_key"
+    )
+    engine = create_engine("sqlite://")
+    with engine.begin() as conn:
+        conn.execute(
+            sa.text(
+                """
+                CREATE TABLE complaints (
+                    id TEXT PRIMARY KEY,
+                    accused_name VARCHAR(200) NOT NULL DEFAULT 'Autor o autores',
+                    accused_address VARCHAR(255),
+                    accused_parties JSON NOT NULL DEFAULT '[]',
+                    pdf_url VARCHAR(500)
+                )
+                """
+            )
+        )
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO complaints (
+                    id, accused_name, accused_address, accused_parties, pdf_url
+                )
+                VALUES
+                    (
+                        'c1',
+                        'Carlos Quispe',
+                        'Av. Siles 10',
+                        '[]',
+                        'complaints/c1/SOS-000001-2026.pdf'
+                    ),
+                    ('c2', 'Autor o autores', NULL, '[]', NULL),
+                    ('c3', 'Autor o autores', 'Calle Colon 9', '[]', NULL),
+                    (
+                        'c4',
+                        'Viejo Nombre',
+                        'Vieja Dir',
+                        '[{"first_name": "Ana", "last_name": "Paz", "address": "Centro"}]',
+                        NULL
+                    )
+                """
+            )
+        )
+
+    with engine.begin() as conn:
+        ctx = MigrationContext.configure(conn)
+        with Operations.context(ctx):
+            monkeypatch.setattr(migration_0009, "op", Operations(ctx))
+            migration_0009.upgrade()
+
+    inspector = sa.inspect(engine)
+    cols = {col["name"] for col in inspector.get_columns("complaints")}
+    assert "pdf_object_key" in cols
+    assert "pdf_url" not in cols
+    assert "accused_name" not in cols
+    assert "accused_address" not in cols
+
+    with engine.connect() as conn:
+        rows = {
+            row.id: row
+            for row in conn.execute(
+                sa.text("SELECT id, accused_parties, pdf_object_key FROM complaints")
+            )
+        }
+    c1_parties = json.loads(rows["c1"].accused_parties)
+    assert c1_parties == [
+        {"first_name": "Carlos Quispe", "last_name": None, "address": "Av. Siles 10"}
+    ]
+    assert rows["c1"].pdf_object_key == "complaints/c1/SOS-000001-2026.pdf"
+    assert json.loads(rows["c2"].accused_parties) == []
+    assert json.loads(rows["c3"].accused_parties) == [
+        {"first_name": "Autor o autores", "last_name": None, "address": "Calle Colon 9"}
+    ]
+    assert json.loads(rows["c4"].accused_parties) == [
+        {"first_name": "Ana", "last_name": "Paz", "address": "Centro"}
+    ]
+
+    with engine.begin() as conn:
+        ctx = MigrationContext.configure(conn)
+        with Operations.context(ctx):
+            monkeypatch.setattr(migration_0009, "op", Operations(ctx))
+            migration_0009.downgrade()
+
+    cols_after = {col["name"] for col in sa.inspect(engine).get_columns("complaints")}
+    assert {"pdf_url", "accused_name", "accused_address", "accused_parties"} <= cols_after
+    assert "pdf_object_key" not in cols_after
+    with engine.connect() as conn:
+        restored = {
+            row.id: row
+            for row in conn.execute(
+                sa.text("SELECT id, accused_name, accused_address, pdf_url FROM complaints")
+            )
+        }
+    assert restored["c1"].accused_name == "Carlos Quispe"
+    assert restored["c1"].accused_address == "Av. Siles 10"
+    assert restored["c1"].pdf_url == "complaints/c1/SOS-000001-2026.pdf"
+    assert restored["c2"].accused_name == "Autor o autores"
+    assert restored["c4"].accused_name == "Ana Paz"
+    assert restored["c4"].accused_address == "Centro"

@@ -208,16 +208,6 @@ export function hydrateAccusedRows(complaint: ComplaintRead): AccusedRowState[] 
       address: party.address ?? "",
     }));
   }
-  if (complaint.accused_name && complaint.accused_name !== "Autor o autores") {
-    return [
-      {
-        id: makeRowId("accused"),
-        firstName: complaint.accused_name,
-        lastName: "",
-        address: complaint.accused_address ?? "",
-      },
-    ];
-  }
   return [createEmptyAccusedRow()];
 }
 

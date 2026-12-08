@@ -9,7 +9,6 @@ from sqlmodel import Session, select
 from app.modules.auth.models import User
 from app.modules.complaints._stats import _INSTITUTIONAL_ROLES
 from app.modules.complaints.models import Complaint
-from app.modules.complaints.schemas import DEFAULT_ACCUSED_NAME
 
 
 def _get_complaint_or_404(
@@ -67,13 +66,6 @@ def _resolve_accused_parties_for_render(complaint: Complaint) -> list[dict[str, 
         full_name = _format_party_full_name(first_name, last_name)
         if full_name:
             resolved.append({"full_name": full_name, "address": address})
-    if not resolved and complaint.accused_name and complaint.accused_name != DEFAULT_ACCUSED_NAME:
-        resolved.append(
-            {
-                "full_name": complaint.accused_name,
-                "address": complaint.accused_address,
-            }
-        )
     return resolved
 
 

@@ -98,8 +98,6 @@ export interface ComplaintRead {
   incident_address: string;
   latitude: number | null;
   longitude: number | null;
-  accused_name: string;
-  accused_address: string | null;
   accused_parties: AccusedParty[];
   witnesses: ComplaintWitness[];
   target_authority: TargetAuthority | null;
@@ -107,7 +105,7 @@ export interface ComplaintRead {
   description: string;
   status: ComplaintStatus;
   is_immutable: boolean;
-  pdf_url: string | null;
+  pdf_object_key: string | null;
   created_at: string;
   submitted_at: string | null;
   offense_category?: OffenseCategoryRead | null;
@@ -120,8 +118,6 @@ export interface ComplaintCreateRequest {
   incident_address: string;
   latitude?: number | null;
   longitude?: number | null;
-  accused_name?: string | null;
-  accused_address?: string | null;
   accused_parties?: AccusedParty[];
   witnesses?: ComplaintWitness[];
   target_authority?: TargetAuthority | null;
@@ -135,8 +131,6 @@ export interface ComplaintUpdateRequest {
   incident_address?: string;
   latitude?: number | null;
   longitude?: number | null;
-  accused_name?: string | null;
-  accused_address?: string | null;
   accused_parties?: AccusedParty[];
   witnesses?: ComplaintWitness[];
   target_authority?: TargetAuthority | null;
