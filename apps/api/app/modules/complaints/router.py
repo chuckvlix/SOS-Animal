@@ -3,10 +3,11 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 
 from app.core.database import SessionDep
 from app.core.dependencies import CurrentUser, require_role
+from app.core.rate_limit import get_user_or_ip_key, limiter
 from app.core.storage import (
     S3ClientProtocol,
     S3DocumentClientProtocol,
@@ -94,12 +95,15 @@ def list_institutional_complaints(
 
 
 @router.post("", response_model=ComplaintRead, status_code=status.HTTP_201_CREATED)
+@limiter.limit("30/hour", key_func=get_user_or_ip_key)
 def create_draft_complaint(
+    request: Request,
     payload: ComplaintCreateRequest,
     current_user: CurrentUser,
     session: SessionDep,
 ) -> ComplaintRead:
     """Create a mutable citizen complaint draft in BORRADOR status."""
+    _ = request
     complaint = service.create_draft_complaint(
         session=session,
         current_user=current_user,
@@ -161,7 +165,9 @@ def delete_draft_complaint(
     response_model=ComplaintEvidenceRead,
     status_code=status.HTTP_201_CREATED,
 )
+@limiter.limit("30/hour", key_func=get_user_or_ip_key)
 def add_evidence(
+    request: Request,
     complaint_id: uuid.UUID,
     payload: ComplaintEvidenceCreateRequest,
     current_user: CurrentUser,
@@ -169,6 +175,7 @@ def add_evidence(
     s3_client: InternalS3Client,
 ) -> ComplaintEvidenceRead:
     """Attach an uploaded MinIO evidence object to a mutable BORRADOR complaint."""
+    _ = request
     evidence = service.add_complaint_evidence(
         session=session,
         current_user=current_user,
@@ -198,13 +205,16 @@ def remove_evidence(
 
 
 @router.get("/{complaint_id}/preview", response_model=ComplaintPreviewResponse)
+@limiter.limit("15/minute", key_func=get_user_or_ip_key)
 def preview_complaint_document(
+    request: Request,
     complaint_id: uuid.UUID,
     current_user: CurrentUser,
     session: SessionDep,
-    s3_client: InternalS3Client,
+    s3_client: PublicS3Client,
 ) -> ComplaintPreviewResponse:
-    """Render Step 4/5 HTML preview of the Documento de Denuncia with photo annex."""
+    """Render Step 4/5 HTML preview of the Documento de Denuncia with presigned photo URLs."""
+    _ = request
     complaint, html_preview = service.get_complaint_preview(
         session=session,
         current_user=current_user,
@@ -215,13 +225,16 @@ def preview_complaint_document(
 
 
 @router.post("/{complaint_id}/submit", response_model=ComplaintRead)
+@limiter.limit("10/hour", key_func=get_user_or_ip_key)
 def submit_complaint(
+    request: Request,
     complaint_id: uuid.UUID,
     current_user: CurrentUser,
     session: SessionDep,
     s3_client: InternalS3Client,
 ) -> ComplaintRead:
     """Confirm complaint submission, generate PDF in MinIO, and lock immutability."""
+    _ = request
     complaint = service.submit_complaint(
         session=session,
         current_user=current_user,

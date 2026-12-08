@@ -10,11 +10,7 @@ import { apiRequest } from "./api";
 
 export const PRIMARY_AUTH_STORAGE_KEY = "sos_animal_access_token";
 
-export const AUTH_STORAGE_KEYS = [
-  PRIMARY_AUTH_STORAGE_KEY,
-  "sos_animal_token",
-  "access_token",
-] as const;
+export const AUTH_STORAGE_KEYS = [PRIMARY_AUTH_STORAGE_KEY] as const;
 
 export const AUTH_CHANGE_EVENT = "sos-auth-change";
 

@@ -1,3 +1,4 @@
+import io
 from collections.abc import Generator
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -10,13 +11,16 @@ import sqlalchemy as sa
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from jinja2 import Environment, FileSystemLoader, select_autoescape
+from PIL import Image
 from pydantic import ValidationError
 from sqlmodel import Session, SQLModel, create_engine, select
 from sqlmodel.pool import StaticPool
+from starlette.requests import Request
 
 from app.core.config import Settings, get_settings
 from app.core.database import get_session
 from app.core.dependencies import require_role
+from app.core.rate_limit import get_user_or_ip_key
 from app.core.security import (
     create_access_token,
     decode_access_token,
@@ -30,6 +34,7 @@ from app.core.storage import (
     build_object_key,
     create_s3_client,
     generate_presigned_upload,
+    resolve_attached_evidence_key,
     validate_upload_metadata,
 )
 from app.modules.auth.models import User, UserRole
@@ -187,10 +192,20 @@ def test_presigned_upload_rejects_disallowed_mime_and_invalid_sizes() -> None:
         generate_presigned_upload(mime_type="image/jpeg", file_size_bytes=True, client=stub)
     assert bool_exc.value.status_code == 400
 
+    max_bytes = Settings().MAX_UPLOAD_SIZE_BYTES
+    assert max_bytes == 5 * 1024 * 1024
+
+    at_limit = generate_presigned_upload(
+        mime_type="image/jpeg",
+        file_size_bytes=max_bytes,
+        client=stub,
+    )
+    assert at_limit.object_key.startswith("evidences/")
+
     with pytest.raises(UploadValidationError) as large_exc:
         generate_presigned_upload(
             mime_type="image/jpeg",
-            file_size_bytes=100 * 1024 * 1024,
+            file_size_bytes=max_bytes + 1,
             client=stub,
         )
     assert large_exc.value.status_code == 413
@@ -208,21 +223,26 @@ def test_storage_prefix_sanitization_and_runtime_settings(
         build_object_key("evidences", "image/svg+xml")
     assert mime_exc.value.status_code == 415
 
-    monkeypatch.setenv("MAX_UPLOAD_SIZE_BYTES", "100")
-    get_settings.cache_clear()
-    try:
+    with monkeypatch.context() as mp:
+        mp.setenv("MAX_UPLOAD_SIZE_BYTES", "100")
+        get_settings.cache_clear()
         with pytest.raises(UploadValidationError) as limit_exc:
             validate_upload_metadata("image/jpeg", 500)
         assert limit_exc.value.status_code == 413
-    finally:
-        get_settings.cache_clear()
+    get_settings.cache_clear()
 
     https_client = create_s3_client("https://minio.example.com")
     assert https_client._endpoint.host.startswith("https://")  # type: ignore[attr-defined]
 
 
 def test_settings_rejects_insecure_production_secret_key() -> None:
-    """Ensure staging and production environments reject default or weak SECRET_KEY."""
+    """Ensure staging/production reject default/weak keys and all envs reject blank SECRET_KEY."""
+    with pytest.raises(ValidationError):
+        Settings(ENVIRONMENT="development", SECRET_KEY="")
+
+    with pytest.raises(ValidationError):
+        Settings(ENVIRONMENT="development", SECRET_KEY="   ")
+
     with pytest.raises(ValidationError):
         Settings(ENVIRONMENT="production")
 
@@ -380,3 +400,129 @@ def test_complaint_pdf_template_uses_correct_legal_terminology() -> None:
     assert "DENUNCIANTE" in rendered
     assert '<img src="file:///etc/passwd">' not in rendered
     assert "&lt;img src=&#34;file:///etc/passwd&#34;&gt;" in rendered
+
+
+def test_pending_evidence_key_resolution_and_rate_limit_helpers() -> None:
+    """Verify pending key normalization and JWT rate-limit key scoping."""
+    assert (
+        resolve_attached_evidence_key("evidences/pending/1234.jpg")
+        == "evidences/1234.jpg"
+    )
+    assert (
+        resolve_attached_evidence_key("evidences/pending/1234.png", target_extension=".jpg")
+        == "evidences/1234.jpg"
+    )
+    assert resolve_attached_evidence_key("evidences/1234.jpg") == "evidences/1234.jpg"
+
+    with pytest.raises(ValidationError):
+        Settings(RATE_LIMIT_STORAGE_URI="   ")
+
+    user_id = str(uuid4())
+    valid_token = create_access_token(subject=user_id, role=UserRole.CIUDADANO)
+    auth_req = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/api/v1/storage/presigned-upload",
+            "headers": [(b"authorization", f"Bearer {valid_token}".encode("ascii"))],
+            "client": ("10.0.0.5", 12345),
+        }
+    )
+    assert get_user_or_ip_key(auth_req) == f"user:{user_id}"
+
+    bad_auth_req = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/api/v1/storage/presigned-upload",
+            "headers": [(b"authorization", b"Bearer invalid.jwt.token")],
+            "client": ("10.0.0.5", 12345),
+        }
+    )
+    assert get_user_or_ip_key(bad_auth_req) == "ip:10.0.0.5"
+
+
+def test_validate_and_normalize_evidence_image_sanitizes_and_rejects_invalid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pillow validator verifies real format, strips EXIF, resizes, and blocks bombs."""
+    from app.core import storage as storage_module
+    from app.core.storage import validate_and_normalize_evidence_image
+
+    for bad_payload in (b"<html><script>alert(1)</script></html>", b"\xff\xd8\xff\xe0truncated"):
+        with pytest.raises(UploadValidationError) as exc_info:
+            validate_and_normalize_evidence_image(
+                raw_bytes=bad_payload,
+                expected_mime_type="image/jpeg",
+            )
+        assert exc_info.value.status_code == 422
+
+    png_buf = io.BytesIO()
+    Image.new("RGBA", (2400, 1200), (200, 50, 50, 128)).save(png_buf, format="PNG")
+    png_bytes = png_buf.getvalue()
+
+    with pytest.raises(UploadValidationError) as mismatch_exc:
+        validate_and_normalize_evidence_image(
+            raw_bytes=png_bytes,
+            expected_mime_type="image/jpeg",
+        )
+    assert mismatch_exc.value.status_code == 422
+
+    normalized_png = validate_and_normalize_evidence_image(
+        raw_bytes=png_bytes,
+        expected_mime_type="image/png",
+    )
+    assert normalized_png.mime_type == "image/jpeg"
+    assert normalized_png.extension == ".jpg"
+    with Image.open(io.BytesIO(normalized_png.data)) as out_img:
+        assert out_img.format == "JPEG"
+        assert out_img.mode == "RGB"
+        assert out_img.size == (1600, 800)
+
+    exif_buf = io.BytesIO()
+    src_jpeg = Image.new("RGB", (200, 100), (10, 120, 220))
+    exif = Image.Exif()
+    exif[0x0112] = 6  # Orientation: rotate 90 CW / 270 CCW
+    exif[0x010F] = "SensitiveCameraMake"
+    src_jpeg.save(exif_buf, format="JPEG", exif=exif.tobytes())
+
+    normalized_jpeg = validate_and_normalize_evidence_image(
+        raw_bytes=exif_buf.getvalue(),
+        expected_mime_type="image/jpeg",
+    )
+    with Image.open(io.BytesIO(normalized_jpeg.data)) as out_exif_img:
+        assert out_exif_img.format == "JPEG"
+        assert out_exif_img.size == (100, 200)
+        assert len(out_exif_img.getexif()) == 0
+
+    monkeypatch.setattr(storage_module, "MAX_IMAGE_PIXELS", 100)
+    small_buf = io.BytesIO()
+    Image.new("RGB", (20, 20), (0, 0, 0)).save(small_buf, format="JPEG")
+    with pytest.raises(UploadValidationError) as bomb_exc:
+        validate_and_normalize_evidence_image(
+            raw_bytes=small_buf.getvalue(),
+            expected_mime_type="image/jpeg",
+        )
+    assert bomb_exc.value.status_code == 422
+
+
+def test_minio_service_credentials_override_root_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Dedicated MinIO service credentials take precedence over root credentials."""
+    default_settings = Settings()
+    assert default_settings.minio_access_key == default_settings.MINIO_ROOT_USER
+    assert default_settings.minio_secret_key == default_settings.MINIO_ROOT_PASSWORD
+
+    with monkeypatch.context() as mp:
+        mp.setenv("MINIO_ACCESS_KEY", "sos-api-service")
+        mp.setenv("MINIO_SECRET_KEY", "super-scoped-service-secret")
+        get_settings.cache_clear()
+        scoped_settings = get_settings()
+        assert scoped_settings.minio_access_key == "sos-api-service"
+        assert scoped_settings.minio_secret_key == "super-scoped-service-secret"
+        s3_client = create_s3_client("https://minio.example.com")
+        creds = s3_client._get_credentials()  # type: ignore[attr-defined]
+        assert creds.access_key == "sos-api-service"
+        assert creds.secret_key == "super-scoped-service-secret"
+    get_settings.cache_clear()

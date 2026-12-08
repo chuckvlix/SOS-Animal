@@ -9,12 +9,12 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
+from app.core.database import has_disallowed_control_chars
 from app.modules.auth.models import UserRole
 
 MAX_PASSWORD_LENGTH = 128
 CI_PATTERN = re.compile(r"^[A-Za-z0-9]+(?:[ -][A-Za-z0-9]+)*$")
 PHONE_PATTERN = re.compile(r"^\+?[0-9]+(?:[ -][0-9]+)*$")
-_DISALLOWED_UNICODE_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp"})
 
 
 def _strip_if_str(value: object) -> object:
@@ -22,12 +22,6 @@ def _strip_if_str(value: object) -> object:
     if isinstance(value, str):
         return value.strip()
     return value
-
-
-def has_disallowed_control_chars(value: str, *, allow_format_chars: bool = False) -> bool:
-    """Detect ASCII/C1 control, line/paragraph separator, and optional invisible format chars."""
-    blocked = {"Cc", "Zl", "Zp"} if allow_format_chars else _DISALLOWED_UNICODE_CATEGORIES
-    return any(unicodedata.category(ch) in blocked for ch in value)
 
 
 def normalize_email_identifier(email: str) -> str:

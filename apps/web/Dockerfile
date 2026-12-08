@@ -1,4 +1,4 @@
-FROM node:26-alpine
+FROM node:26-alpine AS builder
 
 RUN npm install -g pnpm@11.17.0
 
@@ -12,10 +12,21 @@ RUN pnpm install --frozen-lockfile --filter @sos-animal/web...
 COPY apps/web ./apps/web
 
 ARG PUBLIC_API_URL=http://localhost:8000/api/v1
-ENV PUBLIC_API_URL=${PUBLIC_API_URL}
+ARG PUBLIC_STORAGE_URL=http://localhost:9000
+ENV PUBLIC_API_URL=${PUBLIC_API_URL} \
+    PUBLIC_STORAGE_URL=${PUBLIC_STORAGE_URL}
 
 RUN pnpm --filter @sos-animal/web build
 
+FROM nginx:1.27-alpine
+
+COPY apps/web/nginx.conf /etc/nginx/nginx.conf
+COPY --from=builder /app/apps/web/dist /usr/share/nginx/html
+
+RUN chown -R nginx:nginx /usr/share/nginx/html
+
+USER nginx
+
 EXPOSE 4321
 
-CMD ["pnpm", "--filter", "@sos-animal/web", "preview", "--host", "0.0.0.0", "--port", "4321"]
+CMD ["nginx", "-g", "daemon off;"]

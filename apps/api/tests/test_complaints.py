@@ -15,6 +15,7 @@ import sqlalchemy as sa
 from botocore.exceptions import ClientError
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlmodel import Session, SQLModel, create_engine, select
 from sqlmodel.pool import StaticPool
 
@@ -153,6 +154,7 @@ def db_session() -> Generator[Session, None, None]:
 
     SQLModel.metadata.create_all(engine)
     with Session(engine) as session:
+        complaints_service.ensure_offense_categories_seeded(session)
         yield session
 
 
@@ -224,22 +226,45 @@ def _past_iso(hours_ago: int = 2) -> str:
     return (datetime.now(bolivia_tz) - timedelta(hours=hours_ago)).date().isoformat()
 
 
+def _make_test_image_bytes(
+    image_format: str = "JPEG",
+    *,
+    size: tuple[int, int] = (16, 16),
+    mode: str = "RGB",
+) -> bytes:
+    buf = io.BytesIO()
+    color: tuple[int, ...] = (120, 80, 40, 255) if mode == "RGBA" else (120, 80, 40)
+    Image.new(mode, size, color).save(buf, format=image_format)
+    return buf.getvalue()
+
+
 def _seed_evidence_in_s3(
     s3_client: StubS3Client,
     *,
     object_key: str,
     mime_type: str = "image/jpeg",
-    size_bytes: int = 4096,
+    size_bytes: int | None = None,
     body: bytes | None = None,
     bucket: str = "sos-evidences",
-) -> None:
-    payload = body if body is not None else b"x" * size_bytes
+) -> bytes:
+    format_by_mime = {
+        "image/jpeg": "JPEG",
+        "image/png": "PNG",
+        "image/webp": "WEBP",
+    }
+    if body is not None:
+        payload = body
+    elif size_bytes is not None:
+        payload = b"x" * size_bytes
+    else:
+        payload = _make_test_image_bytes(format_by_mime.get(mime_type, "JPEG"))
     s3_client.put_object(
         Bucket=bucket,
         Key=object_key,
         Body=payload,
         ContentType=mime_type,
     )
+    return payload
 
 
 def _attach_photo_via_api(
@@ -250,10 +275,10 @@ def _attach_photo_via_api(
     *,
     mime_type: str = "image/jpeg",
     ext: str = ".jpg",
-    payload: bytes = b"\xff\xd8\xff\xe0stub-photo-bytes",
+    payload: bytes | None = None,
 ) -> dict[str, Any]:
     object_key = f"evidences/{uuid4()}{ext}"
-    _seed_evidence_in_s3(
+    seeded_bytes = _seed_evidence_in_s3(
         s3_client,
         object_key=object_key,
         mime_type=mime_type,
@@ -266,7 +291,7 @@ def _attach_photo_via_api(
             "evidence_type": "FOTO",
             "object_key": object_key,
             "mime_type": mime_type,
-            "file_size_bytes": len(payload),
+            "file_size_bytes": len(seeded_bytes),
         },
     )
     assert resp.status_code == 201, resp.text
@@ -308,6 +333,64 @@ def _create_draft_via_api(
     )
     assert response.status_code == 201, response.text
     return dict(response.json())
+
+
+def test_list_categories_is_pure_read_only_and_seeded_idempotently() -> None:
+    """GET /categories never writes to DB, and seed helper + migration 0008 are idempotent."""
+    import importlib
+
+    from alembic.operations import Operations
+    from alembic.runtime.migration import MigrationContext
+
+    fresh_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    SQLModel.metadata.create_all(fresh_engine)
+
+    with Session(fresh_engine) as fresh_session:
+        def override_session() -> Generator[Session, None, None]:
+            yield fresh_session
+
+        app.dependency_overrides[get_session] = override_session
+        try:
+            with TestClient(app) as client:
+                # Empty table stays empty on GET /categories (no anonymous write amplification).
+                empty_resp = client.get("/api/v1/complaints/categories")
+                assert empty_resp.status_code == 200
+                assert empty_resp.json() == []
+                assert fresh_session.exec(select(OffenseCategory)).all() == []
+
+                # Alembic migration 0008 seeds all 10 categories cleanly inside transaction.
+                migration_0008 = importlib.import_module(
+                    "migrations.versions.0008_seed_offense_categories"
+                )
+                with fresh_engine.begin() as conn:
+                    ctx = MigrationContext.configure(conn)
+                    with Operations.context(ctx):
+                        migration_0008.upgrade()
+
+                # Running helper again is completely idempotent.
+                complaints_service.ensure_offense_categories_seeded(fresh_session)
+
+                first = client.get("/api/v1/complaints/categories")
+                assert first.status_code == 200
+                assert len(first.json()) == 10
+
+                # Manual DB adjustments must not be silently overwritten on subsequent GETs.
+                first_cat = fresh_session.exec(select(OffenseCategory)).first()
+                assert first_cat is not None
+                first_cat.legal_basis = "Texto ajustado manualmente"
+                fresh_session.add(first_cat)
+                fresh_session.commit()
+
+                after_edit = client.get("/api/v1/complaints/categories")
+                assert after_edit.status_code == 200
+                edited_row = next(item for item in after_edit.json() if item["id"] == first_cat.id)
+                assert edited_row["legal_basis"] == "Texto ajustado manualmente"
+        finally:
+            app.dependency_overrides.clear()
 
 
 def test_categories_seeded_idempotently_and_filterable(
@@ -451,24 +534,26 @@ def test_draft_crud_validation_and_ownership_isolation(
     assert draft["is_immutable"] is False
     assert draft["tracking_code"] is None
     assert draft["offense_category"]["id"] == category_id
-    assert draft["accused_name"] == "Autor o autores"
-    assert draft["accused_address"] is None
+    assert draft["accused_parties"] == []
+    assert "accused_name" not in draft
+    assert "accused_address" not in draft
+    assert "pdf_url" not in draft
+    assert draft["pdf_object_key"] is None
     assert draft["animal_description"] == DEFAULT_ANIMAL_DESC
 
-    blank_accused = api_client.post(
+    legacy_post = api_client.post(
         "/api/v1/complaints",
         headers=owner_headers,
         json={
             "offense_category_id": category_id,
             "incident_date": _past_iso(),
             "incident_address": "Calle Junín 120",
-            "accused_name": "",
+            "accused_name": "Sospechoso legacy",
             "animal_description": DEFAULT_ANIMAL_DESC,
             "description": "Animal abandonado sin acceso a agua ni alimento.",
         },
     )
-    assert blank_accused.status_code == 201
-    assert blank_accused.json()["accused_name"] == "Autor o autores"
+    assert legacy_post.status_code == 422
 
     null_animal_patch = api_client.patch(
         f"/api/v1/complaints/{draft['id']}",
@@ -477,28 +562,23 @@ def test_draft_crud_validation_and_ownership_isolation(
     )
     assert null_animal_patch.status_code == 422
 
+    legacy_patch = api_client.patch(
+        f"/api/v1/complaints/{draft['id']}",
+        headers=owner_headers,
+        json={"accused_address": "Calle Junín N.º 120"},
+    )
+    assert legacy_patch.status_code == 422
+
     updated_extra = api_client.patch(
         f"/api/v1/complaints/{draft['id']}",
         headers=owner_headers,
         json={
-            "accused_name": "   ",
-            "accused_address": "Calle Junín N.º 120",
             "animal_description": "Perro mestizo mediano color café con collar azul",
         },
     )
     assert updated_extra.status_code == 200
     extra_json = updated_extra.json()
-    assert extra_json["accused_name"] == "Autor o autores"
-    assert extra_json["accused_address"] == "Calle Junín N.º 120"
     assert extra_json["animal_description"] == "Perro mestizo mediano color café con collar azul"
-
-    cleared_address = api_client.patch(
-        f"/api/v1/complaints/{draft['id']}",
-        headers=owner_headers,
-        json={"accused_address": "   "},
-    )
-    assert cleared_address.status_code == 200
-    assert cleared_address.json()["accused_address"] is None
 
     my_list = api_client.get("/api/v1/complaints/me", headers=owner_headers)
     assert my_list.status_code == 200
@@ -574,7 +654,11 @@ def test_evidence_validation_dedup_and_deletion(
     )
     assert ghost_evidence.status_code == 422
 
-    _seed_evidence_in_s3(internal_s3, object_key=photo_key, mime_type="image/jpeg", size_bytes=4096)
+    valid_jpeg_bytes = _seed_evidence_in_s3(
+        internal_s3,
+        object_key=photo_key,
+        mime_type="image/jpeg",
+    )
 
     bad_mime = api_client.post(
         f"/api/v1/complaints/{draft_id}/evidences",
@@ -679,6 +763,45 @@ def test_evidence_validation_dedup_and_deletion(
     )
     assert bad_prefix.status_code == 422
 
+    fake_bytes_key = f"evidences/{uuid4()}.jpg"
+    _seed_evidence_in_s3(
+        internal_s3,
+        object_key=fake_bytes_key,
+        mime_type="image/jpeg",
+        body=b"not-a-real-jpeg-binary",
+    )
+    fake_image = api_client.post(
+        f"/api/v1/complaints/{draft_id}/evidences",
+        headers=headers,
+        json={
+            "evidence_type": "FOTO",
+            "object_key": fake_bytes_key,
+            "mime_type": "image/jpeg",
+            "file_size_bytes": len(b"not-a-real-jpeg-binary"),
+        },
+    )
+    assert fake_image.status_code == 422
+
+    disguised_png_key = f"evidences/{uuid4()}.jpg"
+    disguised_png_bytes = _make_test_image_bytes("PNG")
+    _seed_evidence_in_s3(
+        internal_s3,
+        object_key=disguised_png_key,
+        mime_type="image/jpeg",
+        body=disguised_png_bytes,
+    )
+    disguised_image = api_client.post(
+        f"/api/v1/complaints/{draft_id}/evidences",
+        headers=headers,
+        json={
+            "evidence_type": "FOTO",
+            "object_key": disguised_png_key,
+            "mime_type": "image/jpeg",
+            "file_size_bytes": len(disguised_png_bytes),
+        },
+    )
+    assert disguised_image.status_code == 422
+
     attached = api_client.post(
         f"/api/v1/complaints/{draft_id}/evidences",
         headers=headers,
@@ -686,7 +809,7 @@ def test_evidence_validation_dedup_and_deletion(
             "evidence_type": "FOTO",
             "object_key": photo_key,
             "mime_type": "image/jpeg",
-            "file_size_bytes": 4096,
+            "file_size_bytes": len(valid_jpeg_bytes),
         },
     )
     assert attached.status_code == 201
@@ -699,7 +822,7 @@ def test_evidence_validation_dedup_and_deletion(
             "evidence_type": "FOTO",
             "object_key": photo_key,
             "mime_type": "image/jpeg",
-            "file_size_bytes": 4096,
+            "file_size_bytes": len(valid_jpeg_bytes),
         },
     )
     assert duplicate.status_code == 409
@@ -713,11 +836,10 @@ def test_evidence_validation_dedup_and_deletion(
     assert ("sos-evidences", photo_key) in internal_s3.deleted_keys
 
     orphan_key = f"evidences/{uuid4()}.webp"
-    _seed_evidence_in_s3(
+    valid_webp_bytes = _seed_evidence_in_s3(
         internal_s3,
         object_key=orphan_key,
         mime_type="image/webp",
-        size_bytes=512,
     )
     attached_for_draft_del = api_client.post(
         f"/api/v1/complaints/{draft_id}/evidences",
@@ -726,10 +848,11 @@ def test_evidence_validation_dedup_and_deletion(
             "evidence_type": "FOTO",
             "object_key": orphan_key,
             "mime_type": "image/webp",
-            "file_size_bytes": 512,
+            "file_size_bytes": len(valid_webp_bytes),
         },
     )
     assert attached_for_draft_del.status_code == 201
+    normalized_orphan_key = attached_for_draft_del.json()["object_key"]
 
     _attach_photo_via_api(
         api_client, headers, internal_s3, draft_id, mime_type="image/png", ext=".png"
@@ -739,7 +862,11 @@ def test_evidence_validation_dedup_and_deletion(
     )
 
     fourth_key = f"evidences/{uuid4()}.jpg"
-    _seed_evidence_in_s3(internal_s3, object_key=fourth_key, mime_type="image/jpeg", size_bytes=512)
+    fourth_bytes = _seed_evidence_in_s3(
+        internal_s3,
+        object_key=fourth_key,
+        mime_type="image/jpeg",
+    )
     fourth_denied = api_client.post(
         f"/api/v1/complaints/{draft_id}/evidences",
         headers=headers,
@@ -747,13 +874,13 @@ def test_evidence_validation_dedup_and_deletion(
             "evidence_type": "FOTO",
             "object_key": fourth_key,
             "mime_type": "image/jpeg",
-            "file_size_bytes": 512,
+            "file_size_bytes": len(fourth_bytes),
         },
     )
     assert fourth_denied.status_code == 409
 
     assert api_client.delete(f"/api/v1/complaints/{draft_id}", headers=headers).status_code == 204
-    assert ("sos-evidences", orphan_key) in internal_s3.deleted_keys
+    assert ("sos-evidences", normalized_orphan_key) in internal_s3.deleted_keys
 
 
 def test_submit_requires_complete_profile_then_locks_immutability_and_generates_pdf(
@@ -780,7 +907,7 @@ def test_submit_requires_complete_profile_then_locks_immutability_and_generates_
     )
     draft_id = draft["id"]
 
-    png_bytes = b"\x89PNG\r\n\x1a\nstub-png-payload"
+    png_bytes = _make_test_image_bytes("PNG", size=(2000, 1000), mode="RGBA")
     attached_photo = _attach_photo_via_api(
         api_client,
         headers,
@@ -790,8 +917,9 @@ def test_submit_requires_complete_profile_then_locks_immutability_and_generates_
         ext=".png",
         payload=png_bytes,
     )
+    assert attached_photo["mime_type"] == "image/jpeg"
+    assert attached_photo["object_key"].endswith(".jpg")
     evidence_id = attached_photo["id"]
-    expected_b64 = base64.b64encode(png_bytes).decode("ascii")
 
     preview = api_client.get(f"/api/v1/complaints/{draft_id}/preview", headers=headers)
     assert preview.status_code == 200
@@ -802,7 +930,13 @@ def test_submit_requires_complete_profile_then_locks_immutability_and_generates_
     assert "II. ANIMAL(ES) AFECTADO(S)" in preview_data["html_preview"]
     assert "V. PETITORIO" in preview_data["html_preview"]
     assert "ANEXO FOTOGRÁFICO" in preview_data["html_preview"]
-    assert f"data:image/png;base64,{expected_b64}" in preview_data["html_preview"]
+    assert "data:image/" not in preview_data["html_preview"]
+    expected_preview_url = (
+        f"http://localhost:9000/sos-evidences/{attached_photo['object_key']}?expires=180"
+    )
+    assert expected_preview_url in preview_data["html_preview"]
+    assert public_s3.presigned_calls[-1]["ClientMethod"] == "get_object"
+    assert public_s3.presigned_calls[-1]["Params"]["Bucket"] == "sos-evidences"
     assert "memorial" not in preview_data["html_preview"].lower()
     assert "pofoma" not in preview_data["html_preview"].lower()
     assert "imagen de geolocalización" not in preview_data["html_preview"].lower()
@@ -846,12 +980,13 @@ def test_submit_requires_complete_profile_then_locks_immutability_and_generates_
     submitted = api_client.post(f"/api/v1/complaints/{draft_id}/submit", headers=headers)
     assert submitted.status_code == 200, submitted.text
     sub_data = submitted.json()
-    year = datetime.now(UTC).year
+    year = datetime.now(timezone(timedelta(hours=-4))).year
     assert sub_data["status"] == "ENVIADA"
     assert sub_data["is_immutable"] is True
     assert sub_data["target_authority"] == "FELCDA"
     assert sub_data["tracking_code"] == f"SOS-000001-{year}"
-    assert sub_data["pdf_url"] == f"complaints/{draft_id}/SOS-000001-{year}.pdf"
+    assert "pdf_url" not in sub_data
+    assert sub_data["pdf_object_key"] == f"complaints/{draft_id}/SOS-000001-{year}.pdf"
     assert sub_data["submitted_at"] is not None
 
     draft_no_photos = _create_draft_via_api(api_client, headers, category_id)
@@ -863,7 +998,7 @@ def test_submit_requires_complete_profile_then_locks_immutability_and_generates_
     assert submitted_no_photos.json()["status"] == "ENVIADA"
     assert submitted_no_photos.json()["evidences"] == []
 
-    uploaded = internal_s3.uploaded_objects[("sos-documents", sub_data["pdf_url"])]
+    uploaded = internal_s3.uploaded_objects[("sos-documents", sub_data["pdf_object_key"])]
     assert uploaded["ContentType"] == "application/pdf"
     assert uploaded["Body"].startswith(b"%PDF-")
 
@@ -903,7 +1038,7 @@ def test_submit_requires_complete_profile_then_locks_immutability_and_generates_
     download = api_client.get(f"/api/v1/complaints/{draft_id}/pdf", headers=headers)
     assert download.status_code == 200
     dl_data = download.json()
-    assert dl_data["object_key"] == sub_data["pdf_url"]
+    assert dl_data["object_key"] == sub_data["pdf_object_key"]
     assert dl_data["expires_in_seconds"] == PRESIGNED_UPLOAD_EXPIRY_SECONDS
     assert public_s3.presigned_calls[-1]["ClientMethod"] == "get_object"
     assert public_s3.presigned_calls[-1]["Params"]["Bucket"] == "sos-documents"
@@ -947,7 +1082,7 @@ def test_admin_historical_registry_stats_and_removed_tracking_routes(
         api_client,
         citizen_headers,
         biocidio_id,
-        address="Mercado Campesino Sector B",
+        address="Mercado 100%_Sector B",
         latitude=None,
         longitude=None,
     )
@@ -965,7 +1100,7 @@ def test_admin_historical_registry_stats_and_removed_tracking_routes(
         headers=citizen_headers,
     ).json()
 
-    year = datetime.now(UTC).year
+    year = datetime.now(timezone(timedelta(hours=-4))).year
     assert sub_one["tracking_code"] == f"SOS-000001-{year}"
     assert sub_two["tracking_code"] == f"SOS-000002-{year}"
 
@@ -1003,6 +1138,48 @@ def test_admin_historical_registry_stats_and_removed_tracking_routes(
     )
     assert filtered_search.status_code == 200
     assert [item["id"] for item in filtered_search.json()] == [sub_one["id"]]
+
+    # Wildcard characters '%' and '_' must match literally without acting as SQL wildcards.
+    assert [
+        item["id"]
+        for item in api_client.get(
+            "/api/v1/complaints",
+            headers=admin_headers,
+            params={"search": "_"},
+        ).json()
+    ] == [sub_two["id"]]
+    assert [
+        item["id"]
+        for item in api_client.get(
+            "/api/v1/complaints",
+            headers=admin_headers,
+            params={"search": "%"},
+        ).json()
+    ] == [sub_two["id"]]
+    assert [
+        item["id"]
+        for item in api_client.get(
+            "/api/v1/complaints",
+            headers=admin_headers,
+            params={"search": "100%_sector"},
+        ).json()
+    ] == [sub_two["id"]]
+    assert (
+        api_client.get(
+            "/api/v1/complaints",
+            headers=admin_headers,
+            params={"search": "999%"},
+        ).json()
+        == []
+    )
+    assert (
+        api_client.get(
+            "/api/v1/complaints",
+            headers=admin_headers,
+            params={"search": "evil\x00query"},
+        ).status_code
+        == 422
+    )
 
     stats_resp = api_client.get("/api/v1/complaints/stats", headers=admin_headers)
     assert stats_resp.status_code == 200
@@ -1348,8 +1525,13 @@ def test_submit_resists_concurrent_race_conditions(
     t1.join(timeout=10)
     t2.join(timeout=10)
 
-    assert sorted(submit_outcomes) == [("ERR", 409), ("OK", f"SOS-000001-{datetime.now(UTC).year}")]
-    expected_key = f"complaints/{draft_id}/SOS-000001-{datetime.now(UTC).year}.pdf"
+    assert sorted(submit_outcomes) == [
+        ("ERR", 409),
+        ("OK", f"SOS-000001-{datetime.now(timezone(timedelta(hours=-4))).year}"),
+    ]
+    expected_key = (
+        f"complaints/{draft_id}/SOS-000001-{datetime.now(timezone(timedelta(hours=-4))).year}.pdf"
+    )
     assert ("sos-documents", expected_key) in s3.uploaded_objects
 
     # Verify IntegrityError collision retry skips taken code without uploading orphan PDFs
@@ -1406,9 +1588,9 @@ def test_submit_resists_concurrent_race_conditions(
             complaint_id=second_id,
             s3_client=s3,
         )
-        year = datetime.now(UTC).year
+        year = datetime.now(timezone(timedelta(hours=-4))).year
         assert retried.tracking_code == f"SOS-000002-{year}"
-        assert retried.pdf_url == f"complaints/{second_id}/SOS-000002-{year}.pdf"
+        assert retried.pdf_object_key == f"complaints/{second_id}/SOS-000002-{year}.pdf"
     assert len(s3.uploaded_objects) == s3_before + 1
     orphan_pdf_key = f"complaints/{second_id}/SOS-000001-{year}.pdf"
     assert ("sos-documents", orphan_pdf_key) not in s3.uploaded_objects
@@ -1487,8 +1669,8 @@ def test_multiple_accused_parties_witnesses_and_exclusive_target_authority_previ
     draft = draft_resp.json()
     draft_id = draft["id"]
     assert len(draft["accused_parties"]) == 2
-    assert draft["accused_name"] == "Juan Mendoza; Persona de polera roja"
-    assert draft["accused_address"] == "Calle Junin 45"
+    assert "accused_name" not in draft
+    assert "accused_address" not in draft
     assert draft["witnesses"] == []
     assert draft["target_authority"] == "FISCALIA"
 
@@ -1556,8 +1738,7 @@ def test_multiple_accused_parties_witnesses_and_exclusive_target_authority_previ
         json={"accused_parties": [], "witnesses": []},
     )
     assert cleared_accused.status_code == 200
-    assert cleared_accused.json()["accused_name"] == "Autor o autores"
-    assert cleared_accused.json()["accused_address"] is None
+    assert cleared_accused.json()["accused_parties"] == []
     assert cleared_accused.json()["witnesses"] == []
 
     submitted = api_client.post(f"/api/v1/complaints/{draft_id}/submit", headers=headers)
@@ -1770,3 +1951,336 @@ def test_animal_description_is_mandatory_on_create_and_patch(
             json=bad_patch,
         )
         assert patch_resp.status_code == 422
+
+
+def test_pending_evidence_promoted_to_durable_key_and_cleaned_up(
+    api_client: TestClient,
+    db_session: Session,
+    internal_s3: StubS3Client,
+) -> None:
+    """Attaching a pending presigned upload promotes it out of evidences/pending/."""
+    category_id = api_client.get("/api/v1/complaints/categories").json()[0]["id"]
+    owner = _create_user(db_session, email="pending-promote@example.com")
+    headers = _auth_headers(owner)
+    draft = _create_draft_via_api(api_client, headers, category_id)
+    draft_id = draft["id"]
+
+    photo_uuid = str(uuid4())
+    pending_key = f"evidences/pending/{photo_uuid}.jpg"
+    durable_key = f"evidences/{photo_uuid}.jpg"
+    valid_pending_bytes = _make_test_image_bytes("JPEG")
+    _seed_evidence_in_s3(
+        internal_s3,
+        object_key=pending_key,
+        mime_type="image/jpeg",
+        body=valid_pending_bytes,
+    )
+
+    attached = api_client.post(
+        f"/api/v1/complaints/{draft_id}/evidences",
+        headers=headers,
+        json={
+            "evidence_type": "FOTO",
+            "object_key": pending_key,
+            "mime_type": "image/jpeg",
+            "file_size_bytes": len(valid_pending_bytes),
+        },
+    )
+    assert attached.status_code == 201, attached.text
+    assert attached.json()["object_key"] == durable_key
+    assert ("sos-evidences", durable_key) in internal_s3.uploaded_objects
+    assert ("sos-evidences", pending_key) not in internal_s3.uploaded_objects
+
+    # Re-attaching the same pending/durable key must fail with 409 without deleting durable object.
+    _seed_evidence_in_s3(
+        internal_s3,
+        object_key=pending_key,
+        mime_type="image/jpeg",
+        body=valid_pending_bytes,
+    )
+    duplicate = api_client.post(
+        f"/api/v1/complaints/{draft_id}/evidences",
+        headers=headers,
+        json={
+            "evidence_type": "FOTO",
+            "object_key": pending_key,
+            "mime_type": "image/jpeg",
+            "file_size_bytes": len(valid_pending_bytes),
+        },
+    )
+    assert duplicate.status_code == 409
+    assert ("sos-evidences", durable_key) in internal_s3.uploaded_objects
+
+
+def test_rate_limiting_on_complaint_preview_and_submit(
+    api_client: TestClient,
+    db_session: Session,
+) -> None:
+    """Preview and submit endpoints enforce per-user 429 rate limits."""
+    category_id = api_client.get("/api/v1/complaints/categories").json()[0]["id"]
+    user_a = _create_user(db_session, email="complaint-limit-a@example.com")
+    user_b = _create_user(db_session, email="complaint-limit-b@example.com")
+    headers_a = _auth_headers(user_a)
+    headers_b = _auth_headers(user_b)
+
+    draft_a = _create_draft_via_api(api_client, headers_a, category_id)
+    draft_b = _create_draft_via_api(api_client, headers_b, category_id)
+
+    for _ in range(15):
+        preview_ok = api_client.get(
+            f"/api/v1/complaints/{draft_a['id']}/preview",
+            headers=headers_a,
+        )
+        assert preview_ok.status_code == 200
+
+    preview_limited = api_client.get(
+        f"/api/v1/complaints/{draft_a['id']}/preview",
+        headers=headers_a,
+    )
+    assert preview_limited.status_code == 429
+    assert "detail" in preview_limited.json()
+
+    # Creating another draft must not bypass the endpoint-scoped preview limit.
+    draft_a2 = _create_draft_via_api(
+        api_client,
+        headers_a,
+        category_id,
+        address="Calle Bypass Check 99",
+    )
+    preview_bypass_blocked = api_client.get(
+        f"/api/v1/complaints/{draft_a2['id']}/preview",
+        headers=headers_a,
+    )
+    assert preview_bypass_blocked.status_code == 429
+
+    # Different user keeps independent preview quota.
+    preview_b = api_client.get(
+        f"/api/v1/complaints/{draft_b['id']}/preview",
+        headers=headers_b,
+    )
+    assert preview_b.status_code == 200
+
+    for idx in range(10):
+        sub_draft = _create_draft_via_api(
+            api_client,
+            headers_a,
+            category_id,
+            address=f"Calle Limite {idx + 100}",
+        )
+        submit_ok = api_client.post(
+            f"/api/v1/complaints/{sub_draft['id']}/submit",
+            headers=headers_a,
+        )
+        assert submit_ok.status_code == 200
+
+    extra_draft = _create_draft_via_api(
+        api_client,
+        headers_a,
+        category_id,
+        address="Calle Limite Extra 200",
+    )
+    submit_limited = api_client.post(
+        f"/api/v1/complaints/{extra_draft['id']}/submit",
+        headers=headers_a,
+    )
+    assert submit_limited.status_code == 429
+    assert "detail" in submit_limited.json()
+
+
+def test_deprecated_offense_category_rejected_on_create_and_patch(
+    api_client: TestClient,
+    db_session: Session,
+) -> None:
+    """Deprecated categories cannot be selected on new/updated drafts but legacy reads work."""
+    active_categories = api_client.get("/api/v1/complaints/categories").json()
+    active_id = active_categories[0]["id"]
+
+    deprecated_cat = OffenseCategory(
+        main_type=OffenseMainType.MALTRATO,
+        subtype_name="Abandono",
+        legal_basis="Norma historica",
+    )
+    db_session.add(deprecated_cat)
+    db_session.commit()
+    db_session.refresh(deprecated_cat)
+    assert deprecated_cat.id is not None
+
+    citizen = _create_user(db_session, email="deprecated-cat@example.com")
+    headers = _auth_headers(citizen)
+
+    blocked_create = api_client.post(
+        "/api/v1/complaints",
+        headers=headers,
+        json={
+            "offense_category_id": deprecated_cat.id,
+            "incident_date": _past_iso(),
+            "incident_address": "Calle Bolivar 100, Sucre",
+            "animal_description": DEFAULT_ANIMAL_DESC,
+            "description": "Intento de usar categoria obsoleta en creacion.",
+        },
+    )
+    assert blocked_create.status_code == 422
+
+    draft = _create_draft_via_api(api_client, headers, active_id)
+    blocked_patch = api_client.patch(
+        f"/api/v1/complaints/{draft['id']}",
+        headers=headers,
+        json={"offense_category_id": deprecated_cat.id},
+    )
+    assert blocked_patch.status_code == 422
+
+    # Historical complaint referencing a deprecated category can still be read & previewed.
+    legacy = Complaint(
+        user_id=citizen.id,
+        offense_category_id=deprecated_cat.id,
+        incident_date=(datetime.now(timezone(timedelta(hours=-4))) - timedelta(days=2)).date(),
+        incident_address="Calle Antigua 55",
+        animal_description=DEFAULT_ANIMAL_DESC,
+        description="Denuncia historica con categoria deprecada que sigue legible.",
+        target_authority=TargetAuthority.FISCALIA,
+    )
+    db_session.add(legacy)
+    db_session.commit()
+    db_session.refresh(legacy)
+    legacy_preview = api_client.get(
+        f"/api/v1/complaints/{legacy.id}/preview",
+        headers=headers,
+    )
+    assert legacy_preview.status_code == 200
+
+
+def test_submit_tracking_code_uses_bolivia_local_year(
+    api_client: TestClient,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Tracking code year matches Bolivia UTC-4 date, not UTC midnight rollover."""
+    category_id = api_client.get("/api/v1/complaints/categories").json()[0]["id"]
+    citizen = _create_user(db_session, email="bolivia-newyear@example.com")
+    headers = _auth_headers(citizen)
+    draft = _create_draft_via_api(api_client, headers, category_id)
+
+    # 2027-01-01 02:30 UTC == 2026-12-31 22:30 BOT (UTC-4)
+    monkeypatch.setattr(
+        complaints_service,
+        "utc_now",
+        lambda: datetime(2027, 1, 1, 2, 30, tzinfo=UTC),
+    )
+    submitted = api_client.post(
+        f"/api/v1/complaints/{draft['id']}/submit",
+        headers=headers,
+    )
+    assert submitted.status_code == 200, submitted.text
+    assert submitted.json()["tracking_code"] == "SOS-000001-2026"
+
+
+def test_migration_0009_unifies_accused_parties_and_renames_pdf_object_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Migration 0009 backfills legacy accused columns, renames pdf_url, and reverses cleanly."""
+    import importlib
+    import json
+
+    from alembic.operations import Operations
+    from alembic.runtime.migration import MigrationContext
+
+    migration_0009 = importlib.import_module(
+        "migrations.versions.0009_unify_accused_parties_and_pdf_object_key"
+    )
+    engine = create_engine("sqlite://")
+    with engine.begin() as conn:
+        conn.execute(
+            sa.text(
+                """
+                CREATE TABLE complaints (
+                    id TEXT PRIMARY KEY,
+                    accused_name VARCHAR(200) NOT NULL DEFAULT 'Autor o autores',
+                    accused_address VARCHAR(255),
+                    accused_parties JSON NOT NULL DEFAULT '[]',
+                    pdf_url VARCHAR(500)
+                )
+                """
+            )
+        )
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO complaints (
+                    id, accused_name, accused_address, accused_parties, pdf_url
+                )
+                VALUES
+                    (
+                        'c1',
+                        'Carlos Quispe',
+                        'Av. Siles 10',
+                        '[]',
+                        'complaints/c1/SOS-000001-2026.pdf'
+                    ),
+                    ('c2', 'Autor o autores', NULL, '[]', NULL),
+                    ('c3', 'Autor o autores', 'Calle Colon 9', '[]', NULL),
+                    (
+                        'c4',
+                        'Viejo Nombre',
+                        'Vieja Dir',
+                        '[{"first_name": "Ana", "last_name": "Paz", "address": "Centro"}]',
+                        NULL
+                    )
+                """
+            )
+        )
+
+    with engine.begin() as conn:
+        ctx = MigrationContext.configure(conn)
+        with Operations.context(ctx):
+            monkeypatch.setattr(migration_0009, "op", Operations(ctx))
+            migration_0009.upgrade()
+
+    inspector = sa.inspect(engine)
+    cols = {col["name"] for col in inspector.get_columns("complaints")}
+    assert "pdf_object_key" in cols
+    assert "pdf_url" not in cols
+    assert "accused_name" not in cols
+    assert "accused_address" not in cols
+
+    with engine.connect() as conn:
+        rows = {
+            row.id: row
+            for row in conn.execute(
+                sa.text("SELECT id, accused_parties, pdf_object_key FROM complaints")
+            )
+        }
+    c1_parties = json.loads(rows["c1"].accused_parties)
+    assert c1_parties == [
+        {"first_name": "Carlos Quispe", "last_name": None, "address": "Av. Siles 10"}
+    ]
+    assert rows["c1"].pdf_object_key == "complaints/c1/SOS-000001-2026.pdf"
+    assert json.loads(rows["c2"].accused_parties) == []
+    assert json.loads(rows["c3"].accused_parties) == [
+        {"first_name": "Autor o autores", "last_name": None, "address": "Calle Colon 9"}
+    ]
+    assert json.loads(rows["c4"].accused_parties) == [
+        {"first_name": "Ana", "last_name": "Paz", "address": "Centro"}
+    ]
+
+    with engine.begin() as conn:
+        ctx = MigrationContext.configure(conn)
+        with Operations.context(ctx):
+            monkeypatch.setattr(migration_0009, "op", Operations(ctx))
+            migration_0009.downgrade()
+
+    cols_after = {col["name"] for col in sa.inspect(engine).get_columns("complaints")}
+    assert {"pdf_url", "accused_name", "accused_address", "accused_parties"} <= cols_after
+    assert "pdf_object_key" not in cols_after
+    with engine.connect() as conn:
+        restored = {
+            row.id: row
+            for row in conn.execute(
+                sa.text("SELECT id, accused_name, accused_address, pdf_url FROM complaints")
+            )
+        }
+    assert restored["c1"].accused_name == "Carlos Quispe"
+    assert restored["c1"].accused_address == "Av. Siles 10"
+    assert restored["c1"].pdf_url == "complaints/c1/SOS-000001-2026.pdf"
+    assert restored["c2"].accused_name == "Autor o autores"
+    assert restored["c4"].accused_name == "Ana Paz"
+    assert restored["c4"].accused_address == "Centro"

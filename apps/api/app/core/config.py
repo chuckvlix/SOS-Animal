@@ -33,16 +33,22 @@ class Settings(BaseSettings):
     MINIO_PUBLIC_ENDPOINT: str = "http://localhost:9000"
     MINIO_ROOT_USER: str = "minioadmin"
     MINIO_ROOT_PASSWORD: str = "minioadmin_dev_password"
+    MINIO_ACCESS_KEY: str = ""
+    MINIO_SECRET_KEY: str = ""
     MINIO_BUCKET_EVIDENCES: str = "sos-evidences"
     MINIO_BUCKET_DOCUMENTS: str = "sos-documents"
     MINIO_USE_SSL: bool = False
-    MAX_UPLOAD_SIZE_BYTES: int = 25 * 1024 * 1024
+    MAX_UPLOAD_SIZE_BYTES: int = 5 * 1024 * 1024
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_STORAGE_URI: str = "memory://"
 
     CORS_ORIGINS: list[str] = ["http://localhost:4321"]
 
     @model_validator(mode="after")
     def validate_security_and_limits(self) -> Self:
-        """Reject insecure defaults in non-development environments and invalid bounds."""
+        """Reject empty or insecure JWT secrets and invalid bounds."""
+        if not self.SECRET_KEY.strip():
+            raise ValueError("SECRET_KEY must not be empty.")
         if self.ENVIRONMENT in {"staging", "production"} and (
             self.SECRET_KEY == DEFAULT_DEV_SECRET_KEY or len(self.SECRET_KEY.strip()) < 32
         ):
@@ -53,7 +59,19 @@ class Settings(BaseSettings):
             raise ValueError("ACCESS_TOKEN_EXPIRE_MINUTES must be greater than 0.")
         if self.MAX_UPLOAD_SIZE_BYTES <= 0:
             raise ValueError("MAX_UPLOAD_SIZE_BYTES must be greater than 0.")
+        if not self.RATE_LIMIT_STORAGE_URI.strip():
+            raise ValueError("RATE_LIMIT_STORAGE_URI must not be empty.")
         return self
+
+    @property
+    def minio_access_key(self) -> str:
+        """Return scoped S3 service access key, falling back to root user in local dev."""
+        return self.MINIO_ACCESS_KEY.strip() or self.MINIO_ROOT_USER
+
+    @property
+    def minio_secret_key(self) -> str:
+        """Return scoped S3 service secret key, falling back to root password in local dev."""
+        return self.MINIO_SECRET_KEY.strip() or self.MINIO_ROOT_PASSWORD
 
 
 @lru_cache

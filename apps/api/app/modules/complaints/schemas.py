@@ -19,11 +19,10 @@ from app.modules.complaints.models import (
 )
 
 EVIDENCE_OBJECT_KEY_PATTERN = re.compile(
-    r"^evidences/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+    r"^evidences/(?:pending/)?[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
     r"\.(jpg|png|webp)$"
 )
 TRACKING_CODE_PATTERN = re.compile(r"^SOS-[0-9]{6}-[0-9]{4}$")
-DEFAULT_ACCUSED_NAME = "Autor o autores"
 _BOLIVIA_TZ = timezone(timedelta(hours=-4))
 
 
@@ -86,17 +85,6 @@ def _normalize_incident_date(value: date) -> date:
     if value > bolivia_today:
         raise ValueError("incident_date cannot be in the future.")
     return value
-
-
-def _normalize_accused_name(value: object) -> str:
-    if value is None:
-        return DEFAULT_ACCUSED_NAME
-    if isinstance(value, str):
-        cleaned = value.strip()
-        if not cleaned:
-            return DEFAULT_ACCUSED_NAME
-        return _clean_single_line_text(cleaned, "accused_name", 1, 200)
-    raise ValueError("accused_name must be a string.")
 
 
 def _normalize_optional_single_line(
@@ -196,8 +184,6 @@ class ComplaintCreateRequest(BaseModel):
     incident_address: str = Field(min_length=5, max_length=255)
     latitude: float | None = Field(default=None, ge=-90.0, le=90.0, allow_inf_nan=False)
     longitude: float | None = Field(default=None, ge=-180.0, le=180.0, allow_inf_nan=False)
-    accused_name: str = Field(default=DEFAULT_ACCUSED_NAME, max_length=200)
-    accused_address: str | None = Field(default=None, max_length=255)
     accused_parties: list[AccusedParty] = Field(default_factory=list, max_length=20)
     witnesses: list[ComplaintWitness] = Field(default_factory=list, max_length=20)
     target_authority: TargetAuthority | None = None
@@ -209,18 +195,6 @@ class ComplaintCreateRequest(BaseModel):
     def strip_text_fields(cls, value: object) -> object:
         """Trim surrounding spaces before Pydantic checks length bounds."""
         return _strip_if_str(value)
-
-    @field_validator("accused_name", mode="before")
-    @classmethod
-    def validate_accused_name(cls, value: object) -> str:
-        """Default blank accused_name to 'Autor o autores' and sanitize."""
-        return _normalize_accused_name(value)
-
-    @field_validator("accused_address", mode="before")
-    @classmethod
-    def validate_accused_address(cls, value: object) -> str | None:
-        """Sanitize optional accused notification address."""
-        return _normalize_optional_single_line(value, "accused_address", 255)
 
     @field_validator("animal_description")
     @classmethod
@@ -276,8 +250,6 @@ class ComplaintUpdateRequest(BaseModel):
     incident_address: str | None = Field(default=None, min_length=5, max_length=255)
     latitude: float | None = Field(default=None, ge=-90.0, le=90.0, allow_inf_nan=False)
     longitude: float | None = Field(default=None, ge=-180.0, le=180.0, allow_inf_nan=False)
-    accused_name: str | None = Field(default=None, max_length=200)
-    accused_address: str | None = Field(default=None, max_length=255)
     accused_parties: list[AccusedParty] | None = Field(default=None, max_length=20)
     witnesses: list[ComplaintWitness] | None = Field(default=None, max_length=20)
     target_authority: TargetAuthority | None = None
@@ -289,18 +261,6 @@ class ComplaintUpdateRequest(BaseModel):
     def strip_text_fields(cls, value: object) -> object:
         """Trim surrounding spaces before Pydantic checks length bounds."""
         return _strip_if_str(value)
-
-    @field_validator("accused_name", mode="before")
-    @classmethod
-    def validate_accused_name(cls, value: object) -> str:
-        """Default blank accused_name to 'Autor o autores' and sanitize."""
-        return _normalize_accused_name(value)
-
-    @field_validator("accused_address", mode="before")
-    @classmethod
-    def validate_accused_address(cls, value: object) -> str | None:
-        """Sanitize optional accused notification address."""
-        return _normalize_optional_single_line(value, "accused_address", 255)
 
     @field_validator("animal_description")
     @classmethod
@@ -395,10 +355,11 @@ class ComplaintEvidenceCreateRequest(BaseModel):
     @field_validator("object_key")
     @classmethod
     def validate_object_key(cls, value: str) -> str:
-        """Restrict object_key strictly to evidences/<uuid4>.<ext> keys."""
+        """Restrict object_key to evidences/(pending/)?<uuid4>.<ext> keys."""
         if not EVIDENCE_OBJECT_KEY_PATTERN.fullmatch(value):
             raise ValueError(
-                "object_key must match 'evidences/<uuid4>.<ext>' for an allowed evidence file."
+                "object_key must match 'evidences/<uuid4>.<ext>' or "
+                "'evidences/pending/<uuid4>.<ext>' for an allowed evidence file."
             )
         return value
 
@@ -439,8 +400,6 @@ class ComplaintRead(BaseModel):
     incident_address: str
     latitude: float | None
     longitude: float | None
-    accused_name: str
-    accused_address: str | None
     accused_parties: list[AccusedParty] = Field(default_factory=list)
     witnesses: list[ComplaintWitness] = Field(default_factory=list)
     target_authority: TargetAuthority | None = None
@@ -448,7 +407,7 @@ class ComplaintRead(BaseModel):
     description: str
     status: ComplaintStatus
     is_immutable: bool
-    pdf_url: str | None
+    pdf_object_key: str | None
     created_at: datetime
     submitted_at: datetime | None
     offense_category: OffenseCategoryRead | None = None

@@ -1,13 +1,43 @@
+import unicodedata
 from collections.abc import Generator
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Annotated
 
 import sqlalchemy as sa
-from fastapi import Depends
+from fastapi import Depends, HTTPException, status
 from sqlmodel import Session, create_engine
 
 from app.core.config import settings
+
+_DISALLOWED_UNICODE_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp"})
+
+
+def has_disallowed_control_chars(value: str, *, allow_format_chars: bool = False) -> bool:
+    """Detect ASCII/C1 control, line/paragraph separator, and optional invisible format chars."""
+    blocked = {"Cc", "Zl", "Zp"} if allow_format_chars else _DISALLOWED_UNICODE_CATEGORIES
+    return any(unicodedata.category(ch) in blocked for ch in value)
+
+
+def build_like_search_pattern(search: str | None) -> str | None:
+    """Validate search input and return a case-folded LIKE pattern with escaped wildcards."""
+    if search is None:
+        return None
+    cleaned = search.strip()
+    if not cleaned:
+        return None
+    if has_disallowed_control_chars(cleaned):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="search contains disallowed control or invisible characters.",
+        )
+    escaped = (
+        cleaned.lower()
+        .replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+    )
+    return f"%{escaped}%"
 
 
 def utc_now() -> datetime:

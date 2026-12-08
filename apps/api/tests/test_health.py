@@ -5,8 +5,9 @@ from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, create_engine
 from sqlmodel.pool import StaticPool
 
+from app.core.config import Settings
 from app.core.database import get_session
-from app.main import app
+from app.main import app, create_app
 
 
 def test_health_check() -> None:
@@ -51,3 +52,40 @@ def test_readiness_check_success_and_failure() -> None:
         assert fail_resp.status_code == 503
     finally:
         app.dependency_overrides.clear()
+
+
+def test_production_disables_docs_hardens_cors_and_sets_security_headers() -> None:
+    """Production hides docs/OpenAPI, drops CORS credentials, and adds security headers."""
+    prod_settings = Settings(
+        ENVIRONMENT="production",
+        SECRET_KEY="a-very-strong-production-secret-key-over-32-chars",
+    )
+    prod_app = create_app(prod_settings)
+    client = TestClient(prod_app)
+
+    for doc_path in ("/docs", "/redoc", "/api/v1/openapi.json"):
+        assert client.get(doc_path).status_code == 404
+
+    health = client.get("/api/v1/health")
+    assert health.status_code == 200
+    assert health.headers["x-content-type-options"] == "nosniff"
+    assert health.headers["x-frame-options"] == "DENY"
+    assert health.headers["referrer-policy"] == "no-referrer"
+
+    preflight = client.options(
+        "/api/v1/health",
+        headers={
+            "Origin": "http://localhost:4321",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "Authorization, Content-Type",
+        },
+    )
+    assert preflight.status_code == 200
+    assert preflight.headers.get("access-control-allow-origin") == "http://localhost:4321"
+    assert preflight.headers.get("access-control-allow-credentials") != "true"
+
+    dev_client = TestClient(app)
+    assert dev_client.get("/docs").status_code == 200
+    unauth_me = dev_client.get("/api/v1/auth/me")
+    assert unauth_me.status_code == 401
+    assert unauth_me.headers.get("cache-control") == "no-store"

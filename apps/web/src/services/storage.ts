@@ -5,7 +5,8 @@ import type {
 } from "../types";
 import { apiRequest } from "./api";
 
-export const MAX_EVIDENCE_FILE_SIZE_BYTES = 25 * 1024 * 1024;
+export const MAX_EVIDENCE_FILE_SIZE_MB = 5;
+export const MAX_EVIDENCE_FILE_SIZE_BYTES = MAX_EVIDENCE_FILE_SIZE_MB * 1024 * 1024;
 export const MIN_PHOTOS_PER_COMPLAINT = 0;
 export const MAX_PHOTOS_PER_COMPLAINT = 3;
 
@@ -50,7 +51,7 @@ export function validateEvidenceFile(file: File): {
 
   if (file.size > MAX_EVIDENCE_FILE_SIZE_BYTES) {
     throw new Error(
-      `La fotografía "${file.name}" supera el límite máximo permitido de 25 MB.`,
+      `La fotografía "${file.name}" supera el límite máximo permitido de ${MAX_EVIDENCE_FILE_SIZE_MB} MB.`,
     );
   }
 

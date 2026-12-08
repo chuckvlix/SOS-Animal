@@ -64,8 +64,6 @@ class Complaint(SQLModel, table=True):
     incident_address: str = Field(max_length=255)
     latitude: float | None = Field(default=None)
     longitude: float | None = Field(default=None)
-    accused_name: str = Field(default="Autor o autores", max_length=200)
-    accused_address: str | None = Field(default=None, max_length=255)
     accused_parties: list[dict[str, str | None]] = Field(
         default_factory=list,
         sa_type=sa.JSON(),
@@ -87,7 +85,7 @@ class Complaint(SQLModel, table=True):
         index=True,
     )
     is_immutable: bool = Field(default=False)
-    pdf_url: str | None = Field(default=None, max_length=500)
+    pdf_object_key: str | None = Field(default=None, max_length=500)
     created_at: datetime = Field(
         default_factory=utc_now,
         sa_type=sa.DateTime(timezone=True),

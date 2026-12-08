@@ -61,7 +61,7 @@ Para mantener entornos reproducibles en todo el equipo, respeta estrictamente es
 
 ### 1. Configurar variables de entorno
 
-Copia la plantilla base en la raíz del repositorio:
+Copia la plantilla base en la raíz del repositorio y asigna un valor aleatorio a `SECRET_KEY` (por ejemplo con `openssl rand -hex 32`) antes de levantar los contenedores:
 
 ```bash
 cp .env.example .env

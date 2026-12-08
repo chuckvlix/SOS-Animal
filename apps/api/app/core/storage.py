@@ -1,25 +1,38 @@
+import io
+import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Annotated, Protocol
+from typing import Protocol
 from uuid import uuid4
 
 import boto3
 from botocore.client import BaseClient
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
+from PIL import Image, ImageOps, UnidentifiedImageError
 
-from app.core.config import Settings, get_settings
-from app.core.dependencies import CurrentUser
+from app.core.config import get_settings
 
 PRESIGNED_UPLOAD_EXPIRY_SECONDS: int = 180
+PENDING_EVIDENCE_PREFIX: str = "evidences/pending"
+ATTACHED_EVIDENCE_PREFIX: str = "evidences"
+MAX_IMAGE_PIXELS: int = 25_000_000
+MAX_IMAGE_DIMENSION_PX: int = 1600
+NORMALIZED_IMAGE_JPEG_QUALITY: int = 85
+
+Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 
 MIME_TO_EXTENSION: dict[str, str] = {
     "image/jpeg": ".jpg",
     "image/png": ".png",
     "image/webp": ".webp",
+}
+
+MIME_TO_PIL_FORMAT: dict[str, str] = {
+    "image/jpeg": "JPEG",
+    "image/png": "PNG",
+    "image/webp": "WEBP",
 }
 
 ALLOWED_EVIDENCE_MIME_TYPES: frozenset[str] = frozenset(MIME_TO_EXTENSION.keys())
@@ -49,6 +62,15 @@ class PresignedDownloadResult:
     download_url: str
     object_key: str
     expires_in_seconds: int
+
+
+@dataclass(frozen=True, slots=True)
+class NormalizedImage:
+    """Sanitized, EXIF-stripped, resized JPEG payload produced by Pillow."""
+
+    data: bytes
+    mime_type: str
+    extension: str
 
 
 class S3ClientProtocol(Protocol):
@@ -178,8 +200,8 @@ def create_s3_client(endpoint_url: str) -> BaseClient:
     )
     return _cached_s3_client(
         clean_endpoint,
-        current_settings.MINIO_ROOT_USER,
-        current_settings.MINIO_ROOT_PASSWORD,
+        current_settings.minio_access_key,
+        current_settings.minio_secret_key,
         use_ssl,
     )
 
@@ -189,7 +211,7 @@ def generate_presigned_upload(
     mime_type: str,
     file_size_bytes: int,
     bucket: str | None = None,
-    prefix: str = "evidences",
+    prefix: str = PENDING_EVIDENCE_PREFIX,
     client: S3ClientProtocol | None = None,
 ) -> PresignedUploadResult:
     """Validate file metadata and generate a 180-second presigned PUT URL."""
@@ -220,31 +242,6 @@ def generate_presigned_upload(
     )
 
 
-class PresignedUploadRequest(BaseModel):
-    """Metadata validated before issuing a time-limited S3/MinIO PUT URL for photos."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    mime_type: str = Field(min_length=3, max_length=100)
-    file_size_bytes: StrictInt = Field(gt=0)
-
-    @field_validator("mime_type", mode="before")
-    @classmethod
-    def normalize_mime_type(cls, value: object) -> object:
-        """Trim surrounding spaces and normalize MIME type casing before length checks."""
-        if isinstance(value, str):
-            return value.strip().lower()
-        return value
-
-
-class PresignedUploadResponse(BaseModel):
-    """Presigned PUT URL details returned to authorized uploaders."""
-
-    upload_url: str
-    object_key: str
-    expires_in_seconds: int
-
-
 def get_s3_client() -> S3ClientProtocol:
     """FastAPI dependency providing an S3 client bound to the public MinIO endpoint."""
     return create_s3_client(get_settings().MINIO_PUBLIC_ENDPOINT)
@@ -253,6 +250,36 @@ def get_s3_client() -> S3ClientProtocol:
 def get_internal_s3_client() -> S3DocumentClientProtocol:
     """FastAPI dependency providing an S3 client bound to the internal MinIO endpoint."""
     return create_s3_client(get_settings().MINIO_ENDPOINT)
+
+
+def _upload_storage_bytes(
+    *,
+    data: bytes,
+    object_key: str,
+    mime_type: str,
+    bucket: str,
+    empty_error_message: str,
+    upload_error_message: str,
+    client: S3DocumentClientProtocol | None = None,
+) -> str:
+    """Upload validated byte payloads to a MinIO bucket and return the sanitized key."""
+    if not data:
+        raise UploadValidationError(empty_error_message, status_code=400)
+    clean_bucket = bucket.strip()
+    if not clean_bucket:
+        raise UploadValidationError("Target storage bucket must not be empty.", status_code=400)
+    clean_key = _sanitize_object_prefix(object_key)
+    s3_client = client or create_s3_client(get_settings().MINIO_ENDPOINT)
+    try:
+        s3_client.put_object(
+            Bucket=clean_bucket,
+            Key=clean_key,
+            Body=data,
+            ContentType=mime_type.strip().lower(),
+        )
+    except (BotoCoreError, ClientError) as exc:
+        raise UploadValidationError(upload_error_message, status_code=502) from exc
+    return clean_key
 
 
 def upload_document_bytes(
@@ -264,27 +291,39 @@ def upload_document_bytes(
     client: S3DocumentClientProtocol | None = None,
 ) -> str:
     """Upload server-generated document bytes to MinIO and return the sanitized object key."""
-    if not data:
-        raise UploadValidationError("Document content must not be empty.", status_code=400)
     current_settings = get_settings()
-    target_bucket = (current_settings.MINIO_BUCKET_DOCUMENTS if bucket is None else bucket).strip()
-    if not target_bucket:
-        raise UploadValidationError("Target document bucket must not be empty.", status_code=400)
-    clean_key = _sanitize_object_prefix(object_key)
-    s3_client = client or create_s3_client(current_settings.MINIO_ENDPOINT)
-    try:
-        s3_client.put_object(
-            Bucket=target_bucket,
-            Key=clean_key,
-            Body=data,
-            ContentType=mime_type.strip().lower(),
-        )
-    except (BotoCoreError, ClientError) as exc:
-        raise UploadValidationError(
-            "Failed to store generated PDF document in object storage.",
-            status_code=502,
-        ) from exc
-    return clean_key
+    target_bucket = current_settings.MINIO_BUCKET_DOCUMENTS if bucket is None else bucket
+    return _upload_storage_bytes(
+        data=data,
+        object_key=object_key,
+        mime_type=mime_type,
+        bucket=target_bucket,
+        empty_error_message="Document content must not be empty.",
+        upload_error_message="Failed to store generated PDF document in object storage.",
+        client=client,
+    )
+
+
+def upload_evidence_bytes(
+    *,
+    data: bytes,
+    object_key: str,
+    mime_type: str = "image/jpeg",
+    bucket: str | None = None,
+    client: S3DocumentClientProtocol | None = None,
+) -> str:
+    """Upload sanitized evidence image bytes to MinIO and return the sanitized object key."""
+    current_settings = get_settings()
+    target_bucket = current_settings.MINIO_BUCKET_EVIDENCES if bucket is None else bucket
+    return _upload_storage_bytes(
+        data=data,
+        object_key=object_key,
+        mime_type=mime_type,
+        bucket=target_bucket,
+        empty_error_message="Evidence image content must not be empty.",
+        upload_error_message="Failed to store sanitized evidence image in object storage.",
+        client=client,
+    )
 
 
 def generate_presigned_download(
@@ -452,47 +491,127 @@ def fetch_evidence_bytes(
     return bytes(raw_bytes)
 
 
-def _resolve_evidence_bucket(current_settings: Settings) -> tuple[str, str]:
-    """Return the configured MinIO bucket and key prefix for complaint photos."""
-    target_bucket = current_settings.MINIO_BUCKET_EVIDENCES.strip()
-    if not target_bucket:
-        raise HTTPException(
-            status_code=500,
-            detail="Evidence storage bucket is not configured.",
-        )
-    return target_bucket, "evidences"
-
-
-router = APIRouter(prefix="/storage", tags=["Storage"])
-
-
-@router.post("/presigned-upload", response_model=PresignedUploadResponse)
-def request_presigned_upload(
-    payload: PresignedUploadRequest,
-    _current_user: CurrentUser,
-    s3_client: Annotated[S3ClientProtocol, Depends(get_s3_client)],
-) -> PresignedUploadResponse:
-    """Validate photo metadata and return a 180-second presigned MinIO PUT URL.
-
-    The caller must execute the HTTP PUT using the exact byte size and lowercase
-    Content-Type header signed in the returned URL.
-    """
+def validate_and_normalize_evidence_image(
+    *,
+    raw_bytes: bytes,
+    expected_mime_type: str,
+) -> NormalizedImage:
+    """Verify real image bytes with Pillow, guard against pixel bombs, strip EXIF, and resize."""
+    if not raw_bytes:
+        raise UploadValidationError("Uploaded evidence photo is empty.", status_code=422)
     current_settings = get_settings()
-    target_bucket, target_prefix = _resolve_evidence_bucket(current_settings)
-
-    try:
-        result = generate_presigned_upload(
-            mime_type=payload.mime_type,
-            file_size_bytes=payload.file_size_bytes,
-            bucket=target_bucket,
-            prefix=target_prefix,
-            client=s3_client,
+    if len(raw_bytes) > current_settings.MAX_UPLOAD_SIZE_BYTES:
+        raise UploadValidationError(
+            "Uploaded evidence photo exceeds maximum allowed byte size.",
+            status_code=413,
         )
-    except UploadValidationError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
-    return PresignedUploadResponse(
-        upload_url=result.upload_url,
-        object_key=result.object_key,
-        expires_in_seconds=result.expires_in_seconds,
+    normalized_mime = expected_mime_type.strip().lower()
+    expected_format = MIME_TO_PIL_FORMAT.get(normalized_mime)
+    if expected_format is None:
+        raise UploadValidationError(
+            f"Unsupported MIME type '{expected_mime_type}'.",
+            status_code=415,
+        )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", Image.DecompressionBombWarning)
+        try:
+            with Image.open(io.BytesIO(raw_bytes)) as probe:
+                if probe.format != expected_format:
+                    raise UploadValidationError(
+                        "Uploaded file image format does not match declared MIME type.",
+                        status_code=422,
+                    )
+                width, height = probe.size
+                if width <= 0 or height <= 0 or width * height > MAX_IMAGE_PIXELS:
+                    raise UploadValidationError(
+                        "Uploaded image dimensions exceed maximum allowed pixel limit.",
+                        status_code=422,
+                    )
+                probe.verify()
+        except UploadValidationError:
+            raise
+        except (Image.DecompressionBombWarning, Image.DecompressionBombError) as exc:
+            raise UploadValidationError(
+                "Uploaded image exceeds safe pixel decompression limits.",
+                status_code=422,
+            ) from exc
+        except (UnidentifiedImageError, OSError, ValueError, SyntaxError) as exc:
+            raise UploadValidationError(
+                "Uploaded file is not a valid or readable image.",
+                status_code=422,
+            ) from exc
+
+        try:
+            with Image.open(io.BytesIO(raw_bytes)) as img:
+                img.load()
+                transposed = ImageOps.exif_transpose(img)
+                if transposed.mode in {"RGBA", "LA"} or (
+                    transposed.mode == "P" and "transparency" in transposed.info
+                ):
+                    rgba = transposed.convert("RGBA")
+                    background = Image.new("RGB", rgba.size, (255, 255, 255))
+                    background.paste(rgba, mask=rgba.getchannel("A"))
+                    rgb_image = background
+                elif transposed.mode != "RGB":
+                    rgb_image = transposed.convert("RGB")
+                else:
+                    rgb_image = transposed.copy()
+
+                rgb_image.thumbnail(
+                    (MAX_IMAGE_DIMENSION_PX, MAX_IMAGE_DIMENSION_PX),
+                    Image.Resampling.LANCZOS,
+                )
+                output = io.BytesIO()
+                rgb_image.save(
+                    output,
+                    format="JPEG",
+                    quality=NORMALIZED_IMAGE_JPEG_QUALITY,
+                    optimize=True,
+                )
+                normalized_bytes = output.getvalue()
+        except (Image.DecompressionBombWarning, Image.DecompressionBombError) as exc:
+            raise UploadValidationError(
+                "Uploaded image exceeds safe pixel decompression limits.",
+                status_code=422,
+            ) from exc
+        except (UnidentifiedImageError, OSError, ValueError, SyntaxError) as exc:
+            raise UploadValidationError(
+                "Uploaded image could not be decoded safely.",
+                status_code=422,
+            ) from exc
+
+    if not normalized_bytes:
+        raise UploadValidationError("Normalized image output is empty.", status_code=422)
+    if len(normalized_bytes) > current_settings.MAX_UPLOAD_SIZE_BYTES:
+        raise UploadValidationError(
+            "Normalized evidence photo exceeds maximum allowed byte size.",
+            status_code=413,
+        )
+
+    return NormalizedImage(
+        data=normalized_bytes,
+        mime_type="image/jpeg",
+        extension=".jpg",
     )
+
+
+def resolve_attached_evidence_key(
+    object_key: str,
+    *,
+    target_extension: str | None = None,
+) -> str:
+    """Map an expiring pending upload key to its durable attached key."""
+    clean_key = _sanitize_object_prefix(object_key)
+    pending_prefix = f"{PENDING_EVIDENCE_PREFIX}/"
+    if clean_key.startswith(pending_prefix):
+        suffix = clean_key.removeprefix(pending_prefix)
+        resolved = f"{ATTACHED_EVIDENCE_PREFIX}/{suffix}"
+    else:
+        resolved = clean_key
+    if target_extension is not None:
+        stem, _dot, _ext = resolved.rpartition(".")
+        if stem:
+            resolved = f"{stem}{target_extension}"
+    return resolved
