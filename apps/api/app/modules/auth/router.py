@@ -3,11 +3,12 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 
 from app.core.database import SessionDep
 from app.core.dependencies import CurrentUser, require_role
+from app.core.rate_limit import limiter
 from app.modules.auth import service
 from app.modules.auth.models import User, UserRole
 from app.modules.auth.schemas import (
@@ -28,17 +29,26 @@ AdminUser = Annotated[User, Depends(require_role([UserRole.ADMIN]))]
     response_model=UserRead,
     status_code=status.HTTP_201_CREATED,
 )
-def register(payload: UserRegisterRequest, session: SessionDep) -> User:
+@limiter.limit("10/hour")
+def register(
+    request: Request,
+    payload: UserRegisterRequest,
+    session: SessionDep,
+) -> User:
     """Register a new citizen account."""
+    _ = request
     return service.register_user(session=session, payload=payload)
 
 
 @router.post("/login", response_model=TokenResponse)
+@limiter.limit("10/minute")
 def login(
+    request: Request,
     form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
     session: SessionDep,
 ) -> TokenResponse:
     """Authenticate with email (OAuth2 username) and password to obtain a JWT token."""
+    _ = request
     return service.authenticate_user(
         session=session,
         email=form_data.username,

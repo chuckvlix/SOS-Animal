@@ -7,6 +7,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
+from app.core.database import build_like_search_pattern, has_disallowed_control_chars
 from app.core.security import create_access_token, hash_password, verify_password
 from app.modules.auth.models import User, UserRole
 from app.modules.auth.schemas import (
@@ -14,7 +15,6 @@ from app.modules.auth.schemas import (
     TokenResponse,
     UserProfileUpdate,
     UserRegisterRequest,
-    has_disallowed_control_chars,
     normalize_email_identifier,
 )
 
@@ -113,27 +113,14 @@ def list_users(
     if role_filter is not None:
         statement = statement.where(User.role == role_filter)
 
-    if search is not None:
-        cleaned_search = search.strip()
-        if cleaned_search:
-            if has_disallowed_control_chars(cleaned_search):
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    detail="search contains disallowed control or invisible characters.",
-                )
-            escaped = (
-                cleaned_search.lower()
-                .replace("\\", "\\\\")
-                .replace("%", "\\%")
-                .replace("_", "\\_")
+    pattern = build_like_search_pattern(search)
+    if pattern is not None:
+        statement = statement.where(
+            sa.or_(
+                sa.func.lower(User.full_name).like(pattern, escape="\\"),
+                sa.func.lower(User.email).like(pattern, escape="\\"),
             )
-            pattern = f"%{escaped}%"
-            statement = statement.where(
-                sa.or_(
-                    sa.func.lower(User.full_name).like(pattern, escape="\\"),
-                    sa.func.lower(User.email).like(pattern, escape="\\"),
-                )
-            )
+        )
 
     statement = (
         statement.order_by(sa.desc(User.created_at), sa.asc(User.email))  # type: ignore[arg-type]
