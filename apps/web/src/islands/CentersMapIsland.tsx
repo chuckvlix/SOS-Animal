@@ -1,6 +1,7 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import {
+  ArrowUp,
   CheckCircle2,
   ChevronDown,
   Clock,
@@ -8,7 +9,7 @@ import {
   MapPin,
   Phone,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import {
   MapContainer,
   Marker,
@@ -67,25 +68,51 @@ const vetPinIcon = createCustomPin("#0D9488", "vet"); // Teal
 const institutionPinIcon = createCustomPin("#E11D48", "institution"); // Rose/Red
 const selectedPinIcon = createCustomPin("#5B21B6", "selected"); // Violet
 
-// Controller to fly the map when a center is selected
+// Controller to fly the map and open its marker popup when a center is selected
 interface MapControllerProps {
   selectedCenter: AttentionCenterItem | null;
   flyTrigger: number;
+  markerRefs: RefObject<Record<string, L.Marker | null>>;
 }
 
 function MapController({
   selectedCenter,
   flyTrigger,
+  markerRefs,
 }: MapControllerProps) {
   const map = useMap();
 
   useEffect(() => {
-    if (selectedCenter) {
-      map.flyTo([selectedCenter.latitude, selectedCenter.longitude], 16, {
-        duration: 0.8,
-      });
+    if (!selectedCenter) return;
+
+    const target = L.latLng(selectedCenter.latitude, selectedCenter.longitude);
+    const marker = markerRefs.current[selectedCenter.id];
+    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (map.getZoom() === 16 && map.getCenter().distanceTo(target) < 10) {
+      if (marker && !marker.isPopupOpen()) {
+        marker.openPopup();
+      }
+      return;
     }
-  }, [selectedCenter, flyTrigger, map]);
+
+    const handleMoveEnd = () => {
+      if (marker && !marker.isPopupOpen()) {
+        marker.openPopup();
+      }
+    };
+
+    map.once("moveend", handleMoveEnd);
+    map.flyTo(
+      target,
+      16,
+      prefersReducedMotion ? { animate: false } : { duration: 0.8 },
+    );
+
+    return () => {
+      map.off("moveend", handleMoveEnd);
+    };
+  }, [selectedCenter, flyTrigger, map, markerRefs]);
 
   return null;
 }
@@ -115,7 +142,29 @@ export default function CentersMapIsland() {
   const [selectedCenterId, setSelectedCenterId] = useState<string | null>(null);
   const [flyTrigger, setFlyTrigger] = useState<number>(0);
 
-  const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const cardRefs = useRef<Record<string, HTMLElement | null>>({});
+  const mapSectionRef = useRef<HTMLDivElement | null>(null);
+  const markerRefs = useRef<Record<string, L.Marker | null>>({});
+
+  const getScrollBehavior = (): ScrollBehavior =>
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? "auto"
+      : "smooth";
+
+  const scrollToCard = (centerId: string) => {
+    const el = cardRefs.current[centerId];
+    if (el) {
+      el.scrollIntoView({ behavior: getScrollBehavior(), block: "center" });
+    }
+  };
+
+  const scrollToMapOnMobile = () => {
+    if (window.matchMedia("(min-width: 1024px)").matches) return;
+    mapSectionRef.current?.scrollIntoView({
+      behavior: getScrollBehavior(),
+      block: "start",
+    });
+  };
 
   const veterinaryCenters = useMemo(
     () =>
@@ -139,15 +188,17 @@ export default function CentersMapIsland() {
     [selectedCenterId],
   );
 
-  const handleSelectCenter = (center: AttentionCenterItem, scrollToCard = false) => {
+  const handleSelectCenter = (
+    center: AttentionCenterItem,
+    options?: { scrollToCard?: boolean; scrollToMap?: boolean },
+  ) => {
     setSelectedCenterId(center.id);
     setFlyTrigger((prev) => prev + 1);
 
-    if (scrollToCard) {
-      const el = cardRefs.current[center.id];
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
-      }
+    if (options?.scrollToCard) {
+      scrollToCard(center.id);
+    } else if (options?.scrollToMap) {
+      scrollToMapOnMobile();
     }
   };
 
@@ -168,12 +219,6 @@ export default function CentersMapIsland() {
               >
                 CEMZOO y Centros de Atención Veterinaria
               </h2>
-              <p className="mt-1 text-sm text-slate-600">
-                La salud y el bienestar de nuestros animales también son
-                una responsabilidad. Si tu mascota o un animal
-                rescatado necesita atención médica, esterilización o
-                vacunas, puedes acudir a los siguientes lugares:
-              </p>
             </div>
 
             <div className="space-y-6">
@@ -182,7 +227,10 @@ export default function CentersMapIsland() {
                   key={center.id}
                   center={center}
                   isSelected={selectedCenterId === center.id}
-                  onSelect={() => handleSelectCenter(center, false)}
+                  onSelect={() => handleSelectCenter(center)}
+                  onViewOnMap={() =>
+                    handleSelectCenter(center, { scrollToMap: true })
+                  }
                   refCallback={(el) => {
                     cardRefs.current[center.id] = el;
                   }}
@@ -205,12 +253,6 @@ export default function CentersMapIsland() {
               >
                 Centros en los que puedes Denunciar
               </h2>
-              <p className="mt-1 text-sm text-slate-600">
-                ¿Conoces algún caso de maltrato, abandono, crueldad o
-                biocidio animal? No te quedes en silencio. Tu denuncia
-                puede salvar una vida. En Sucre, existen instituciones
-                donde puedes acudir de manera formal:
-              </p>
             </div>
 
             <div className="space-y-6">
@@ -219,7 +261,10 @@ export default function CentersMapIsland() {
                   key={center.id}
                   center={center}
                   isSelected={selectedCenterId === center.id}
-                  onSelect={() => handleSelectCenter(center, false)}
+                  onSelect={() => handleSelectCenter(center)}
+                  onViewOnMap={() =>
+                    handleSelectCenter(center, { scrollToMap: true })
+                  }
                   refCallback={(el) => {
                     cardRefs.current[center.id] = el;
                   }}
@@ -231,14 +276,32 @@ export default function CentersMapIsland() {
       </div>
 
       {/* Right Column: Interactive Map */}
-      <div className="min-w-0 lg:col-span-5 xl:col-span-5">
+      <div
+        ref={mapSectionRef}
+        id="centers-map-panel"
+        className="min-w-0 scroll-mt-20 lg:col-span-5 xl:col-span-5"
+      >
         <div className="sticky top-24 space-y-3">
-          <div className="flex items-center justify-between px-1 text-xs font-medium text-slate-500">
+          <div className="flex items-center justify-between gap-2 px-1 text-xs font-medium text-slate-500">
             <span className="inline-flex items-center gap-1.5">
               <MapPin className="h-3.5 w-3.5 text-primary" />
               Mapa georreferenciado de Sucre
             </span>
-            <span className="text-[11px] text-slate-400">
+            {selectedCenter && (
+              <button
+                type="button"
+                onClick={() => scrollToCard(selectedCenter.id)}
+                className="inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-full border border-primary/30 bg-primary-soft px-3 py-1 text-xs font-semibold text-primary transition hover:bg-primary hover:text-white lg:hidden"
+              >
+                <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Volver a la ficha</span>
+              </button>
+            )}
+            <span
+              className={`text-[11px] text-slate-400 ${
+                selectedCenter ? "hidden lg:inline" : ""
+              }`}
+            >
               {ATTENTION_CENTERS.length} centros mostrados
             </span>
           </div>
@@ -259,6 +322,7 @@ export default function CentersMapIsland() {
               <MapController
                 selectedCenter={selectedCenter}
                 flyTrigger={flyTrigger}
+                markerRefs={markerRefs}
               />
 
               {/* Center Pins */}
@@ -275,10 +339,17 @@ export default function CentersMapIsland() {
                   return (
                     <Marker
                       key={center.id}
+                      ref={(marker) => {
+                        markerRefs.current[center.id] = marker;
+                      }}
                       position={[center.latitude, center.longitude]}
                       icon={icon}
                       eventHandlers={{
-                        click: () => handleSelectCenter(center, true),
+                        click: () =>
+                          handleSelectCenter(center, {
+                            scrollToCard: window.matchMedia("(min-width: 1024px)")
+                              .matches,
+                          }),
                       }}
                     >
                       <Popup>
@@ -301,8 +372,10 @@ export default function CentersMapIsland() {
                           <div className="flex items-center justify-between pt-1">
                             <button
                               type="button"
-                              onClick={() => handleSelectCenter(center, true)}
-                              className="text-[11px] font-bold text-primary underline"
+                              onClick={() =>
+                                handleSelectCenter(center, { scrollToCard: true })
+                              }
+                              className="cursor-pointer text-[11px] font-bold text-primary underline"
                             >
                               Ver detalles
                             </button>
@@ -344,13 +417,15 @@ interface CenterCardProps {
   center: AttentionCenterItem;
   isSelected: boolean;
   onSelect: () => void;
-  refCallback: (el: HTMLDivElement | null) => void;
+  onViewOnMap: () => void;
+  refCallback: (el: HTMLElement | null) => void;
 }
 
 function CenterCard({
   center,
   isSelected,
   onSelect,
+  onViewOnMap,
   refCallback,
 }: CenterCardProps) {
   const isInstitution = center.section === "INSTITUCIONES_DENUNCIA";
@@ -360,7 +435,7 @@ function CenterCard({
     <article
       ref={refCallback}
       onClick={onSelect}
-      className={`group relative min-w-0 overflow-hidden rounded-2xl border transition-all duration-200 ${
+      className={`group relative min-w-0 scroll-mt-20 overflow-hidden rounded-2xl border transition-all duration-200 lg:scroll-mt-24 ${
         isSelected
           ? "border-primary bg-white shadow-md ring-2 ring-primary/20"
           : "border-slate-200 bg-white shadow-sm hover:border-slate-300 hover:shadow-md"
@@ -514,11 +589,17 @@ function CenterCard({
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
             <button
               type="button"
-              onClick={onSelect}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
+              onClick={(e) => {
+                e.stopPropagation();
+                onViewOnMap();
+              }}
+              className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
             >
               <MapPin className="h-3.5 w-3.5 text-primary" />
-              {isSelected ? "Centrado en mapa" : "Ver en el mapa"}
+              <span className="lg:hidden">Ver en el mapa</span>
+              <span className="hidden lg:inline">
+                {isSelected ? "Centrado en mapa" : "Ver en el mapa"}
+              </span>
             </button>
 
             <a
