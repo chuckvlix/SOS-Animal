@@ -19,7 +19,7 @@ from app.modules.complaints.models import (
 )
 
 EVIDENCE_OBJECT_KEY_PATTERN = re.compile(
-    r"^evidences/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+    r"^evidences/(?:pending/)?[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
     r"\.(jpg|png|webp)$"
 )
 TRACKING_CODE_PATTERN = re.compile(r"^SOS-[0-9]{6}-[0-9]{4}$")
@@ -395,10 +395,11 @@ class ComplaintEvidenceCreateRequest(BaseModel):
     @field_validator("object_key")
     @classmethod
     def validate_object_key(cls, value: str) -> str:
-        """Restrict object_key strictly to evidences/<uuid4>.<ext> keys."""
+        """Restrict object_key to evidences/(pending/)?<uuid4>.<ext> keys."""
         if not EVIDENCE_OBJECT_KEY_PATTERN.fullmatch(value):
             raise ValueError(
-                "object_key must match 'evidences/<uuid4>.<ext>' for an allowed evidence file."
+                "object_key must match 'evidences/<uuid4>.<ext>' or "
+                "'evidences/pending/<uuid4>.<ext>' for an allowed evidence file."
             )
         return value
 

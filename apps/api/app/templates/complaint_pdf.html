@@ -283,7 +283,7 @@
       </p>
       {% for photo in photo_annex %}
       <figure class="photo-card">
-        <img src="{{ photo.data_uri }}" alt="Fotografía {{ loop.index }} de {{ photo_annex|length }}" />
+        <img src="{{ photo.image_url or photo.data_uri }}" alt="Fotografía {{ loop.index }} de {{ photo_annex|length }}" />
         <figcaption class="photo-caption">
           Fotografía {{ loop.index }} de {{ photo_annex|length }} · {{ photo.mime_type }}
         </figcaption>

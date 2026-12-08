@@ -16,7 +16,7 @@ from sqlalchemy.orm import selectinload
 from sqlmodel import Session, select
 
 from app.core.config import get_settings
-from app.core.database import utc_now
+from app.core.database import build_like_search_pattern, utc_now
 from app.core.storage import (
     MIME_TO_EXTENSION,
     PresignedDownloadResult,
@@ -26,7 +26,10 @@ from app.core.storage import (
     delete_storage_object,
     fetch_evidence_bytes,
     generate_presigned_download,
+    resolve_attached_evidence_key,
     upload_document_bytes,
+    upload_evidence_bytes,
+    validate_and_normalize_evidence_image,
     validate_upload_metadata,
     verify_evidence_object,
 )
@@ -291,7 +294,7 @@ _ALLOWED_DATA_IMAGE_PREFIXES: tuple[str, ...] = (
 )
 
 
-def ensure_offense_categories_seeded(session: Session) -> None:
+def ensure_offense_categories_seeded(session: Session, *, commit: bool = True) -> None:
     """Idempotently seed the 10 statutory Maltrato and Biocidio offense modalities."""
     categories = list(session.exec(select(OffenseCategory)).all())
     by_name = {cat.subtype_name: cat for cat in categories}
@@ -336,6 +339,10 @@ def ensure_offense_categories_seeded(session: Session) -> None:
     if not mutated:
         return
 
+    if not commit:
+        session.flush()
+        return
+
     try:
         session.commit()
     except IntegrityError:
@@ -347,8 +354,7 @@ def list_offense_categories(
     session: Session,
     main_type: OffenseMainType | None = None,
 ) -> list[OffenseCategory]:
-    """Return seeded legal offense categories optionally filtered by main_type."""
-    ensure_offense_categories_seeded(session)
+    """Return active legal offense categories optionally filtered by main_type (read-only)."""
     stmt = select(OffenseCategory).where(
         OffenseCategory.subtype_name.in_(_ACTIVE_SUBTYPE_NAMES)  # type: ignore[attr-defined]
     )
@@ -411,13 +417,22 @@ def _ensure_mutable_draft(complaint: Complaint) -> None:
         )
 
 
-def _get_category_or_404(session: Session, category_id: int) -> OffenseCategory:
-    ensure_offense_categories_seeded(session)
+def _get_category_or_404(
+    session: Session,
+    category_id: int,
+    *,
+    require_active: bool = False,
+) -> OffenseCategory:
     category = session.get(OffenseCategory, category_id)
     if category is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Offense category not found.",
+        )
+    if require_active and category.subtype_name not in _ACTIVE_SUBTYPE_NAMES:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Selected offense category is no longer active.",
         )
     return category
 
@@ -504,7 +519,7 @@ def create_draft_complaint(
     payload: ComplaintCreateRequest,
 ) -> Complaint:
     """Create a mutable BORRADOR complaint for the authenticated citizen."""
-    _get_category_or_404(session, payload.offense_category_id)
+    _get_category_or_404(session, payload.offense_category_id, require_active=True)
     serialized_accused = _serialize_accused_parties(payload.accused_parties)
     serialized_witnesses = _serialize_witnesses(payload.witnesses)
     if serialized_accused:
@@ -585,7 +600,7 @@ def update_draft_complaint(
         "offense_category_id" in payload.model_fields_set
         and payload.offense_category_id is not None
     ):
-        _get_category_or_404(session, payload.offense_category_id)
+        _get_category_or_404(session, payload.offense_category_id, require_active=True)
 
     updates: dict[str, object] = {}
     for field_name in payload.model_fields_set:
@@ -730,11 +745,43 @@ def add_complaint_evidence(
         )
 
     try:
+        same_ext_key = resolve_attached_evidence_key(payload.object_key)
+        final_object_key = resolve_attached_evidence_key(
+            payload.object_key,
+            target_extension=".jpg",
+        )
+    except UploadValidationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+    duplicate = session.exec(
+        select(ComplaintEvidence).where(
+            ComplaintEvidence.object_key.in_(  # type: ignore[attr-defined]
+                (payload.object_key, same_ext_key, final_object_key)
+            )
+        )
+    ).first()
+    if duplicate is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Evidence object key is already attached to a complaint.",
+        )
+
+    try:
         verify_evidence_object(
             object_key=payload.object_key,
             expected_mime_type=payload.mime_type,
             expected_size_bytes=payload.file_size_bytes,
             client=s3_client,
+        )
+        raw_bytes = fetch_evidence_bytes(object_key=payload.object_key, client=s3_client)
+        if len(raw_bytes) != payload.file_size_bytes:
+            raise UploadValidationError(
+                "Declared file_size_bytes does not match the uploaded object in storage.",
+                status_code=422,
+            )
+        normalized_image = validate_and_normalize_evidence_image(
+            raw_bytes=raw_bytes,
+            expected_mime_type=payload.mime_type,
         )
     except UploadValidationError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
@@ -756,7 +803,11 @@ def add_complaint_evidence(
         )
 
     duplicate = session.exec(
-        select(ComplaintEvidence).where(ComplaintEvidence.object_key == payload.object_key)
+        select(ComplaintEvidence).where(
+            ComplaintEvidence.object_key.in_(  # type: ignore[attr-defined]
+                (payload.object_key, same_ext_key, final_object_key)
+            )
+        )
     ).first()
     if duplicate is not None:
         raise HTTPException(
@@ -764,22 +815,52 @@ def add_complaint_evidence(
             detail="Evidence object key is already attached to a complaint.",
         )
 
+    stored_new_object = final_object_key != payload.object_key
+    try:
+        upload_evidence_bytes(
+            data=normalized_image.data,
+            object_key=final_object_key,
+            mime_type=normalized_image.mime_type,
+            client=s3_client,
+        )
+    except UploadValidationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
     evidence = ComplaintEvidence(
         complaint_id=locked_complaint.id,
         evidence_type=payload.evidence_type,
-        object_key=payload.object_key,
-        mime_type=payload.mime_type,
-        file_size_bytes=payload.file_size_bytes,
+        object_key=final_object_key,
+        mime_type=normalized_image.mime_type,
+        file_size_bytes=len(normalized_image.data),
     )
     session.add(evidence)
     try:
         session.commit()
     except IntegrityError as exc:
         session.rollback()
+        if stored_new_object:
+            still_attached = session.exec(
+                select(ComplaintEvidence.id).where(
+                    ComplaintEvidence.object_key == final_object_key
+                )
+            ).first()
+            if still_attached is None:
+                _cleanup_evidence_objects(evidence_keys=[final_object_key], s3_client=s3_client)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Evidence object key is already attached to a complaint.",
         ) from exc
+    except SQLAlchemyError as exc:
+        session.rollback()
+        if stored_new_object:
+            _cleanup_evidence_objects(evidence_keys=[final_object_key], s3_client=s3_client)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to persist complaint evidence.",
+        ) from exc
+
+    if stored_new_object:
+        _cleanup_evidence_objects(evidence_keys=[payload.object_key], s3_client=s3_client)
 
     session.refresh(evidence)
     return evidence
@@ -1151,9 +1232,10 @@ def _build_minimal_pdf_bytes(
 def _build_photo_annex_items(
     *,
     complaint: Complaint,
-    s3_client: S3DocumentClientProtocol | None,
+    s3_client: S3ClientProtocol | None,
+    embed_base64: bool = True,
 ) -> list[dict[str, str]]:
-    """Fetch photo evidence bytes from MinIO and encode safe base64 data URIs."""
+    """Build photographic annex items as base64 data URIs (PDF) or presigned URLs (preview)."""
     if s3_client is None:
         return []
 
@@ -1165,20 +1247,48 @@ def _build_photo_annex_items(
         ),
         key=lambda item: (item.created_at, str(item.id)),
     )
+    evidence_bucket = get_settings().MINIO_BUCKET_EVIDENCES
     annex_items: list[dict[str, str]] = []
     for item in photos:
-        try:
-            raw_bytes = fetch_evidence_bytes(object_key=item.object_key, client=s3_client)
-        except UploadValidationError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-        encoded = base64.b64encode(raw_bytes).decode("ascii")
-        annex_items.append(
-            {
-                "data_uri": f"data:{item.mime_type};base64,{encoded}",
-                "mime_type": item.mime_type,
-                "object_key": item.object_key,
-            }
-        )
+        if embed_base64:
+            if not hasattr(s3_client, "get_object"):
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail="Internal storage client is required for PDF photo embedding.",
+                )
+            try:
+                raw_bytes = fetch_evidence_bytes(
+                    object_key=item.object_key,
+                    client=s3_client,  # type: ignore[arg-type]
+                )
+            except UploadValidationError as exc:
+                raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+            encoded = base64.b64encode(raw_bytes).decode("ascii")
+            data_uri = f"data:{item.mime_type};base64,{encoded}"
+            annex_items.append(
+                {
+                    "image_url": data_uri,
+                    "data_uri": data_uri,
+                    "mime_type": item.mime_type,
+                    "object_key": item.object_key,
+                }
+            )
+        else:
+            try:
+                presigned = generate_presigned_download(
+                    object_key=item.object_key,
+                    bucket=evidence_bucket,
+                    client=s3_client,
+                )
+            except UploadValidationError as exc:
+                raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+            annex_items.append(
+                {
+                    "image_url": presigned.download_url,
+                    "mime_type": item.mime_type,
+                    "object_key": item.object_key,
+                }
+            )
     return annex_items
 
 
@@ -1187,13 +1297,18 @@ def render_complaint_html(
     session: Session,
     complaint: Complaint,
     owner: User,
-    s3_client: S3DocumentClientProtocol | None = None,
+    s3_client: S3ClientProtocol | None = None,
+    embed_photos_as_data_uri: bool = True,
 ) -> str:
-    """Render the formal Documento de Denuncia HTML with embedded photographic annex."""
+    """Render the formal Documento de Denuncia HTML with embedded or presigned photo annex."""
     category = complaint.offense_category or _get_category_or_404(
         session, complaint.offense_category_id
     )
-    photo_annex = _build_photo_annex_items(complaint=complaint, s3_client=s3_client)
+    photo_annex = _build_photo_annex_items(
+        complaint=complaint,
+        s3_client=s3_client,
+        embed_base64=embed_photos_as_data_uri,
+    )
     authority_header = (
         _TARGET_AUTHORITY_RECIPIENTS.get(complaint.target_authority)
         if complaint.target_authority is not None
@@ -1299,9 +1414,9 @@ def get_complaint_preview(
     session: Session,
     current_user: User,
     complaint_id: uuid.UUID,
-    s3_client: S3DocumentClientProtocol | None = None,
+    s3_client: S3ClientProtocol | None = None,
 ) -> tuple[Complaint, str]:
-    """Return Step 4/5 HTML preview of Documento de Denuncia with embedded photo annex."""
+    """Return Step 4/5 HTML preview of Documento de Denuncia using presigned photo URLs."""
     complaint = _get_complaint_or_404(session, complaint_id)
     _ensure_complaint_read_access(complaint, current_user)
     owner = session.get(User, complaint.user_id)
@@ -1315,12 +1430,22 @@ def get_complaint_preview(
         complaint=complaint,
         owner=owner,
         s3_client=s3_client,
+        embed_photos_as_data_uri=False,
     )
     return complaint, html
 
 
 def _next_tracking_sequence(*, session: Session, year: int) -> int:
     suffix = f"-{year}"
+    max_code = session.exec(
+        select(sa.func.max(Complaint.tracking_code)).where(
+            Complaint.tracking_code.is_not(None),  # type: ignore[union-attr]
+            Complaint.tracking_code.like(f"SOS-______-{year}"),  # type: ignore[union-attr]
+        )
+    ).one()
+    if max_code and TRACKING_CODE_PATTERN.fullmatch(max_code):
+        return int(max_code.split("-")[1]) + 1
+
     existing_codes = session.exec(
         select(Complaint.tracking_code).where(
             Complaint.tracking_code.is_not(None),  # type: ignore[union-attr]
@@ -1405,7 +1530,7 @@ def submit_complaint(
         )
 
     submission_time = utc_now()
-    year = submission_time.year
+    year = submission_time.astimezone(_BOLIVIA_TZ).year
     min_next_seq = 1
 
     for _attempt in range(5):
@@ -1543,12 +1668,18 @@ def list_institutional_complaints(
         stmt = stmt.join(OffenseCategory).where(OffenseCategory.main_type == main_type)
     if category_id is not None:
         stmt = stmt.where(Complaint.offense_category_id == category_id)
-    if search is not None and search.strip():
-        term = f"%{search.strip()}%"
+    pattern = build_like_search_pattern(search)
+    if pattern is not None:
         stmt = stmt.where(
             sa.or_(
-                sa.cast(Complaint.tracking_code, sa.String).ilike(term),
-                sa.cast(Complaint.incident_address, sa.String).ilike(term),
+                sa.func.lower(sa.cast(Complaint.tracking_code, sa.String)).like(
+                    pattern,
+                    escape="\\",
+                ),
+                sa.func.lower(sa.cast(Complaint.incident_address, sa.String)).like(
+                    pattern,
+                    escape="\\",
+                ),
             )
         )
     stmt = (
