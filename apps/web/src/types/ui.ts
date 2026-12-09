@@ -8,7 +8,13 @@ export type IconName =
   | "cases"
   | "shield"
   | "check"
-  | "arrow-right";
+  | "arrow-right"
+  | "share"
+  | "copy"
+  | "close"
+  | "phone"
+  | "globe"
+  | "mail";
 
 export type AccentTone = "primary" | "secondary" | "sos";
 
@@ -44,12 +50,10 @@ export interface HeroContent {
   readonly image: StockImageAsset;
 }
 
-export interface AboutMissionContent {
-  readonly titleStart: string;
-  readonly titleHighlight: string;
-  readonly description: string;
-  readonly points: readonly string[];
-  readonly cta: HeroAction;
+export interface ClosingCtaContent {
+  readonly title: string;
+  readonly paragraphs: readonly string[];
+  readonly shareLabel: string;
   readonly image: StockImageAsset;
 }
 
@@ -57,7 +61,6 @@ export interface ProcessStep {
   readonly stepNumber: string;
   readonly title: string;
   readonly description: string;
-  readonly tag: string;
   readonly icon: IconName;
   readonly accent: AccentTone;
 }
