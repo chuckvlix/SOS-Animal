@@ -3,6 +3,7 @@ import {
   ClipboardList,
   LogOut,
   Menu,
+  PawPrint,
   RefreshCw,
   ShieldCheck,
   Users,
@@ -62,6 +63,7 @@ function BrandMarkSvg({ className }: { className?: string }) {
 interface SidebarNavContentProps {
   isAdmin: boolean;
   complaintsActive: boolean;
+  lostPetsActive: boolean;
   usersActive: boolean;
   user: UserRead;
   onNavigate?: () => void;
@@ -71,6 +73,7 @@ interface SidebarNavContentProps {
 function SidebarNavContent({
   isAdmin,
   complaintsActive,
+  lostPetsActive,
   usersActive,
   user,
   onNavigate,
@@ -125,6 +128,23 @@ function SidebarNavContent({
             >
               <ClipboardList aria-hidden="true" className="h-4 w-4 shrink-0" />
               <span>Registro de Denuncias</span>
+            </a>
+          </li>
+
+          <li>
+            <a
+              href="/panel/mascotas-extraviadas"
+              onClick={onNavigate}
+              aria-current={lostPetsActive ? "page" : undefined}
+              className={[
+                "flex min-h-[44px] items-center gap-2.5 rounded-xl border-l-4 px-3 py-2.5 text-sm font-semibold no-underline transition-colors",
+                lostPetsActive
+                  ? "border-primary bg-primary-soft text-primary"
+                  : "border-transparent text-text-secondary hover:bg-bg-canvas hover:text-text-primary",
+              ].join(" ")}
+            >
+              <PawPrint aria-hidden="true" className="h-4 w-4 shrink-0" />
+              <span>Mascotas Extraviadas</span>
             </a>
           </li>
 
@@ -323,10 +343,13 @@ export default function PanelHeaderIsland({
 
   const isAdmin = user.role === "admin";
   const complaintsActive = isActiveRoute(currentPath, "/panel/denuncias");
+  const lostPetsActive = isActiveRoute(currentPath, "/panel/mascotas-extraviadas");
   const usersActive = isActiveRoute(currentPath, "/panel/usuarios");
   const activeSectionTitle = usersActive
     ? "Gestión de Usuarios y Roles"
-    : "Registro Histórico y Estadístico";
+    : lostPetsActive
+      ? "Mascotas Extraviadas y Moderación"
+      : "Registro Histórico y Estadístico";
 
   return (
     <>
@@ -337,6 +360,7 @@ export default function PanelHeaderIsland({
         <SidebarNavContent
           isAdmin={isAdmin}
           complaintsActive={complaintsActive}
+          lostPetsActive={lostPetsActive}
           usersActive={usersActive}
           user={user}
           onLogout={handleLogout}
@@ -429,6 +453,7 @@ export default function PanelHeaderIsland({
           <SidebarNavContent
             isAdmin={isAdmin}
             complaintsActive={complaintsActive}
+            lostPetsActive={lostPetsActive}
             usersActive={usersActive}
             user={user}
             onNavigate={closeDrawer}
