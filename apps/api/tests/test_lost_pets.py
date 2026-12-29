@@ -10,6 +10,7 @@ import pytest
 from botocore.exceptions import ClientError
 from fastapi.testclient import TestClient
 from PIL import Image
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel, create_engine, select
 from sqlmodel.pool import StaticPool
 
@@ -22,6 +23,7 @@ from app.core.storage import (
 )
 from app.main import app
 from app.modules.auth.models import User, UserRole
+from app.modules.lost_pets import service as lost_pets_service
 from app.modules.lost_pets.models import LostPet, LostPetSpecies, LostPetStatus
 from app.modules.lost_pets.schemas import _BOLIVIA_TZ
 
@@ -628,3 +630,157 @@ def test_admin_stats_archive_and_delete(
     assert del_res.status_code == 204
     assert ("sos-evidences", target_photo_key) in internal_s3.deleted_keys
     assert session.exec(select(LostPet).where(LostPet.name == "SpamReport")).first() is None
+
+
+def test_reward_subcent_rounding_and_empty_patch_rejected(
+    test_env: tuple[TestClient, Session, StubS3Client, StubS3Client, dict[str, User]],
+) -> None:
+    """Reject sub-cent rewards that round to Bs. 0.00 and reject empty PATCH bodies."""
+    client, _session, _public_s3, internal_s3, users = test_env
+    headers = _auth_header(users["owner"])
+    key, mime, size = _seed_pending_photo(internal_s3)
+
+    for bad_reward in ("0.001", 0.004, "0.00"):
+        resp = client.post(
+            "/api/v1/lost-pets",
+            json={
+                "species": "PERRO",
+                "name": "Choco",
+                "description": "Perro mestizo mediano con collar verde claro.",
+                "lost_date": _bolivia_today().isoformat(),
+                "lost_zone": "Zona Central",
+                "contact_phone": "71234567",
+                "reward_amount": bad_reward,
+                "photo_object_key": key,
+                "photo_mime_type": mime,
+                "photo_size_bytes": size,
+            },
+            headers=headers,
+        )
+        assert resp.status_code == 422, f"Expected 422 for reward_amount={bad_reward!r}"
+
+    created = _create_report(client, internal_s3, users["owner"])
+    empty_patch = client.patch(
+        f"/api/v1/lost-pets/{created['id']}",
+        json={},
+        headers=headers,
+    )
+    assert empty_patch.status_code == 422
+
+
+def test_duplicate_pending_photo_conflict_preserves_committed_s3_object(
+    test_env: tuple[TestClient, Session, StubS3Client, StubS3Client, dict[str, User]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Duplicate photo conflicts must return 409 without deleting the winner's durable photo."""
+    client, session, _public_s3, internal_s3, users = test_env
+    headers = _auth_header(users["owner"])
+    pending_key, mime, size = _seed_pending_photo(internal_s3)
+
+    base_payload = {
+        "species": "PERRO",
+        "name": "Rex",
+        "description": "Perro grande color cafe con orejas paradas.",
+        "lost_date": _bolivia_today().isoformat(),
+        "lost_zone": "Parque Bolivar",
+        "contact_phone": "71234567",
+        "photo_object_key": pending_key,
+        "photo_mime_type": mime,
+        "photo_size_bytes": size,
+    }
+    first = client.post("/api/v1/lost-pets", json=base_payload, headers=headers)
+    assert first.status_code == 201, first.text
+
+    stored_key = session.exec(select(LostPet)).one().photo_object_key
+    assert ("sos-evidences", stored_key) in internal_s3.uploaded_objects
+
+    # Re-seed the same pending key to simulate a concurrent retry racing past the pre-check.
+    internal_s3.put_object(
+        Bucket="sos-evidences",
+        Key=pending_key,
+        Body=_make_jpeg_bytes_with_exif(),
+        ContentType="image/jpeg",
+    )
+    dup = client.post("/api/v1/lost-pets", json=base_payload, headers=headers)
+    assert dup.status_code == 409
+    assert ("sos-evidences", stored_key) in internal_s3.uploaded_objects
+    assert ("sos-evidences", stored_key) not in internal_s3.deleted_keys
+
+    # Also verify the IntegrityError handler itself never deletes the durable S3 object.
+    race_key, race_mime, race_size = _seed_pending_photo(internal_s3)
+    deleted_calls: list[str] = []
+    monkeypatch.setattr(
+        lost_pets_service,
+        "_delete_photo_best_effort",
+        lambda *, object_key, internal_s3_client: deleted_calls.append(object_key),
+    )
+
+    def raise_integrity_error() -> None:
+        raise IntegrityError("INSERT", {}, Exception("UNIQUE constraint failed"))
+
+    monkeypatch.setattr(session, "commit", raise_integrity_error)
+    race_res = client.post(
+        "/api/v1/lost-pets",
+        json={
+            **base_payload,
+            "name": "RacePet",
+            "photo_object_key": race_key,
+            "photo_mime_type": race_mime,
+            "photo_size_bytes": race_size,
+        },
+        headers=headers,
+    )
+    assert race_res.status_code == 409
+    assert deleted_calls == []
+
+
+def test_admin_stats_exclude_archived_from_reward_and_coordinates(
+    test_env: tuple[TestClient, Session, StubS3Client, StubS3Client, dict[str, User]],
+) -> None:
+    """Admin reward and coordinate totals must exclude ARCHIVADA moderation entries."""
+    client, _session, _public_s3, internal_s3, users = test_env
+    admin_headers = _auth_header(users["admin"])
+
+    spam = _create_report(
+        client,
+        internal_s3,
+        users["other"],
+        species="PERRO",
+        name="SpamWithReward",
+        reward_amount=999.0,
+        latitude=-19.04,
+        longitude=-65.26,
+    )
+    archive_res = client.post(
+        f"/api/v1/lost-pets/admin/{spam['id']}/archive",
+        json={"reason": "Publicacion falsa"},
+        headers=admin_headers,
+    )
+    assert archive_res.status_code == 200
+
+    stats_res = client.get("/api/v1/lost-pets/admin/stats", headers=admin_headers)
+    assert stats_res.status_code == 200
+    stats = stats_res.json()
+    assert stats["total_reported"] == 1
+    assert stats["total_active"] == 0
+    assert stats["total_found"] == 0
+    assert stats["total_archived"] == 1
+    assert stats["total_with_reward"] == 0
+    assert stats["total_with_coordinates"] == 0
+
+
+def test_public_detail_rate_limit_enforced(
+    test_env: tuple[TestClient, Session, StubS3Client, StubS3Client, dict[str, User]],
+) -> None:
+    """Enforce 60/minute per-IP rate limit on public detail endpoint exposing contact_phone."""
+    client, _session, _public_s3, internal_s3, users = test_env
+    created = _create_report(client, internal_s3, users["owner"])
+    url = f"/api/v1/lost-pets/{created['id']}"
+
+    for _ in range(60):
+        resp = client.get(url)
+        assert resp.status_code == 200
+
+    limited = client.get(url)
+    assert limited.status_code == 429
+    assert "Retry-After" in limited.headers

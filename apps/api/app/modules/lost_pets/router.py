@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Query, Request, status
 
 from app.core.database import SessionDep
 from app.core.dependencies import CurrentUser, require_role
-from app.core.rate_limit import get_user_or_ip_key, limiter
+from app.core.rate_limit import get_client_ip_key, get_user_or_ip_key, limiter
 from app.core.storage import (
     S3ClientProtocol,
     S3DocumentClientProtocol,
@@ -138,12 +138,15 @@ def delete_lost_pet(
 
 
 @router.get("/{pet_id}", response_model=LostPetPublicDetailRead)
+@limiter.limit("60/minute", key_func=get_client_ip_key)
 def get_public_lost_pet(
+    request: Request,
     pet_id: uuid.UUID,
     session: SessionDep,
     public_s3_client: PublicS3Client,
 ) -> LostPetPublicDetailRead:
     """Return full public details for an active EXTRAVIADA report modal."""
+    _ = request
     return service.get_public_lost_pet_detail(
         session=session,
         public_s3_client=public_s3_client,

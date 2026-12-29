@@ -61,6 +61,9 @@ interface FormState {
   longitude: number | null;
 }
 
+const PHONE_PATTERN = /^\+?[0-9]+(?:[ -][0-9]+)*$/;
+const MAX_REWARD_AMOUNT = 1_000_000;
+
 function createEmptyFormState(): FormState {
   return {
     species: "PERRO",
@@ -247,17 +250,30 @@ export default function CitizenLostPetsPanel({
     setPhotoError(null);
 
     const trimmedName = form.name.trim();
+    const meaningfulName = trimmedName.replace(/\s+/g, " ");
     const trimmedDesc = form.description.trim();
+    const meaningfulDesc = trimmedDesc.replace(/\s+/g, " ");
     const trimmedZone = form.lostZone.trim();
+    const meaningfulZone = trimmedZone.replace(/\s+/g, " ");
     const trimmedPhone = form.contactPhone.trim();
     const trimmedReward = form.rewardAmount.trim();
 
-    if (!trimmedName) {
-      setFormError("Ingresa el nombre de la mascota.");
+    if (!meaningfulName || trimmedName.length > 100) {
+      setFormError("Ingresa el nombre de la mascota (entre 1 y 100 caracteres).");
       return;
     }
-    if (trimmedDesc.length < 10) {
-      setFormError("La descripción y señas particulares debe tener al menos 10 caracteres.");
+    if (trimmedName.includes("<") || trimmedName.includes(">")) {
+      setFormError("El nombre no puede contener los caracteres '<' ni '>'.");
+      return;
+    }
+    if (meaningfulDesc.length < 10 || trimmedDesc.length > 1500) {
+      setFormError(
+        "La descripción y señas particulares debe tener al menos 10 caracteres útiles (máximo 1500).",
+      );
+      return;
+    }
+    if (trimmedDesc.includes("<") || trimmedDesc.includes(">")) {
+      setFormError("La descripción no puede contener los caracteres '<' ni '>'.");
       return;
     }
     if (!form.lostDate) {
@@ -268,22 +284,38 @@ export default function CitizenLostPetsPanel({
       setFormError("La fecha de extravío no puede ser futura.");
       return;
     }
-    if (trimmedZone.length < 3) {
-      setFormError("Indica la zona o lugar de extravío (mínimo 3 caracteres).");
+    if (meaningfulZone.length < 3 || trimmedZone.length > 255) {
+      setFormError(
+        "Indica la zona o lugar de extravío (entre 3 y 255 caracteres útiles).",
+      );
       return;
     }
-    if (trimmedPhone.replace(/\D/g, "").length < 7) {
-      setFormError("Ingresa un teléfono o WhatsApp válido (mínimo 7 dígitos).");
+    if (trimmedZone.includes("<") || trimmedZone.includes(">")) {
+      setFormError("La zona o lugar de extravío no puede contener los caracteres '<' ni '>'.");
+      return;
+    }
+    if (
+      trimmedPhone.length < 7 ||
+      trimmedPhone.length > 30 ||
+      !PHONE_PATTERN.test(trimmedPhone) ||
+      trimmedPhone.replace(/\D/g, "").length < 7
+    ) {
+      setFormError(
+        "Ingresa un teléfono o WhatsApp válido (mínimo 7 dígitos, solo números, espacios, guiones o '+' inicial).",
+      );
       return;
     }
     let parsedReward: number | null = null;
     if (trimmedReward !== "") {
       const normalized = Number(trimmedReward.replace(",", "."));
-      if (!Number.isFinite(normalized) || normalized <= 0) {
-        setFormError("La recompensa debe ser un monto mayor a 0 en bolivianos.");
+      const rounded = Number(normalized.toFixed(2));
+      if (!Number.isFinite(normalized) || rounded <= 0 || rounded > MAX_REWARD_AMOUNT) {
+        setFormError(
+          "La recompensa debe ser un monto entre Bs. 0.01 y Bs. 1,000,000.",
+        );
         return;
       }
-      parsedReward = Number(normalized.toFixed(2));
+      parsedReward = rounded;
     }
 
     if (!editingReport && !selectedFile) {

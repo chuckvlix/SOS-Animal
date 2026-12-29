@@ -69,6 +69,21 @@ export default function MobileMenuIsland({ currentPath }: MobileMenuIslandProps)
   const scrollerRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const isOpeningRef = useRef(false);
+  const openingTimerRef = useRef<number | null>(null);
+
+  const clearOpeningTimer = useCallback(() => {
+    if (openingTimerRef.current !== null) {
+      window.clearTimeout(openingTimerRef.current);
+      openingTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearOpeningTimer();
+    };
+  }, [clearOpeningTimer]);
 
   useEffect(() => {
     const syncAuth = () => {
@@ -88,6 +103,8 @@ export default function MobileMenuIsland({ currentPath }: MobileMenuIslandProps)
   }, []);
 
   const closeDrawer = useCallback(() => {
+    clearOpeningTimer();
+    isOpeningRef.current = false;
     const dialog = dialogRef.current;
     const scroller = scrollerRef.current;
     if (!dialog || !dialog.open) {
@@ -99,7 +116,7 @@ export default function MobileMenuIsland({ currentPath }: MobileMenuIslandProps)
       return;
     }
     scroller.scrollTo({ left: scroller.offsetWidth, behavior: "auto" });
-  }, []);
+  }, [clearOpeningTimer]);
 
   const openDrawer = useCallback(async () => {
     const dialog = dialogRef.current;
@@ -107,6 +124,8 @@ export default function MobileMenuIsland({ currentPath }: MobileMenuIslandProps)
     if (!dialog || dialog.open) {
       return;
     }
+    clearOpeningTimer();
+    isOpeningRef.current = true;
     dialog.showModal();
 
     if (scroller) {
@@ -118,8 +137,12 @@ export default function MobileMenuIsland({ currentPath }: MobileMenuIslandProps)
       }
       scroller.scrollTo({ left: 0, behavior: "auto" });
     }
+    openingTimerRef.current = window.setTimeout(() => {
+      isOpeningRef.current = false;
+      openingTimerRef.current = null;
+    }, 450);
     setIsOpen(true);
-  }, []);
+  }, [clearOpeningTimer]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -137,16 +160,33 @@ export default function MobileMenuIsland({ currentPath }: MobileMenuIslandProps)
           return;
         }
         if (entry.intersectionRatio < visibleThreshold) {
+          if (isOpeningRef.current) {
+            return;
+          }
           dialog.returnValue = "";
           dialog.close();
           setIsOpen(false);
         } else if (entry.intersectionRatio === 1) {
+          clearOpeningTimer();
+          isOpeningRef.current = false;
           setIsOpen(true);
         }
       },
       { root: dialog, threshold: [visibleThreshold, 1] },
     );
     observer.observe(sheet);
+
+    const desktopMedia = window.matchMedia("(min-width: 1024px)");
+    const handleViewportChange = (event: MediaQueryListEvent) => {
+      if (event.matches && dialog.open) {
+        clearOpeningTimer();
+        isOpeningRef.current = false;
+        dialog.returnValue = "";
+        dialog.close();
+        setIsOpen(false);
+      }
+    };
+    desktopMedia.addEventListener("change", handleViewportChange);
 
     let scrollListener: (() => void) | undefined;
     if (!CSS.supports("animation-timeline: scroll()")) {
@@ -163,11 +203,12 @@ export default function MobileMenuIsland({ currentPath }: MobileMenuIslandProps)
 
     return () => {
       observer.disconnect();
+      desktopMedia.removeEventListener("change", handleViewportChange);
       if (scrollListener) {
         scroller.removeEventListener("scroll", scrollListener);
       }
     };
-  }, []);
+  }, [clearOpeningTimer]);
 
   const handleLogout = () => {
     closeDrawer();

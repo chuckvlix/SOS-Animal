@@ -342,6 +342,29 @@ def list_owner_lost_pets(
     return [_to_owner_read(pet, public_s3_client) for pet in pets]
 
 
+def _resolve_durable_photo_key_or_422(object_key: str) -> str:
+    try:
+        return resolve_lost_pet_photo_key(object_key, target_extension=".jpg")
+    except UploadValidationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+def _ensure_photo_key_available(
+    session: Session,
+    candidate_key: str,
+    *,
+    exclude_pet_id: uuid.UUID | None = None,
+) -> None:
+    stmt = select(LostPet.id).where(LostPet.photo_object_key == candidate_key)
+    if exclude_pet_id is not None:
+        stmt = stmt.where(LostPet.id != exclude_pet_id)
+    if session.exec(stmt.limit(1)).first() is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A lost pet report with that photograph already exists.",
+        )
+
+
 def create_lost_pet(
     *,
     session: Session,
@@ -351,6 +374,9 @@ def create_lost_pet(
     public_s3_client: S3ClientProtocol,
 ) -> LostPetOwnerRead:
     """Create a published lost pet report immediately after sanitizing its photo."""
+    candidate_key = _resolve_durable_photo_key_or_422(payload.photo_object_key)
+    _ensure_photo_key_available(session, candidate_key)
+
     stored_key, stored_mime, stored_size = _process_and_store_lost_pet_photo(
         object_key=payload.photo_object_key,
         mime_type=payload.photo_mime_type,
@@ -383,10 +409,7 @@ def create_lost_pet(
         session.commit()
     except IntegrityError as exc:
         session.rollback()
-        _delete_photo_best_effort(
-            object_key=stored_key,
-            internal_s3_client=internal_s3_client,
-        )
+        # Do not delete stored_key here: a concurrent winner with the same unique key owns it.
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="A lost pet report with that photograph already exists.",
@@ -416,24 +439,43 @@ def update_lost_pet(
     public_s3_client: S3ClientProtocol,
 ) -> LostPetOwnerRead:
     """Update fields or replace photo for an owner's active EXTRAVIADA report."""
-    pet = _get_lost_pet_or_404(session, pet_id, lock_for_update=True)
+    # Check ownership/status and process S3/Pillow I/O before taking a DB row lock.
+    pet = _get_lost_pet_or_404(session, pet_id)
     _ensure_owner(pet, current_user)
     _ensure_active_lost_pet(pet)
 
     fields_set = payload.model_fields_set
     new_photo_key: str | None = None
+    new_mime: str | None = None
+    new_size: int | None = None
     old_photo_key: str | None = None
 
     if "photo_object_key" in fields_set:
         assert payload.photo_object_key is not None
         assert payload.photo_mime_type is not None
         assert payload.photo_size_bytes is not None
+        candidate_key = _resolve_durable_photo_key_or_422(payload.photo_object_key)
+        _ensure_photo_key_available(session, candidate_key, exclude_pet_id=pet.id)
         new_photo_key, new_mime, new_size = _process_and_store_lost_pet_photo(
             object_key=payload.photo_object_key,
             mime_type=payload.photo_mime_type,
             file_size_bytes=payload.photo_size_bytes,
             internal_s3_client=internal_s3_client,
         )
+
+    pet = _get_lost_pet_or_404(session, pet_id, lock_for_update=True)
+    try:
+        _ensure_owner(pet, current_user)
+        _ensure_active_lost_pet(pet)
+    except HTTPException:
+        if new_photo_key is not None and new_photo_key != pet.photo_object_key:
+            _delete_photo_best_effort(
+                object_key=new_photo_key,
+                internal_s3_client=internal_s3_client,
+            )
+        raise
+
+    if new_photo_key is not None and new_mime is not None and new_size is not None:
         old_photo_key = pet.photo_object_key
         pet.photo_object_key = new_photo_key
         pet.photo_mime_type = new_mime
@@ -460,11 +502,7 @@ def update_lost_pet(
         session.commit()
     except IntegrityError as exc:
         session.rollback()
-        if new_photo_key is not None:
-            _delete_photo_best_effort(
-                object_key=new_photo_key,
-                internal_s3_client=internal_s3_client,
-            )
+        # Do not delete new_photo_key here: a concurrent winner with the same unique key owns it.
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="A lost pet report with that photograph already exists.",
@@ -549,7 +587,10 @@ def get_admin_lost_pet_stats(*, session: Session) -> LostPetStatsRead:
         session.exec(
             select(sa.func.count())
             .select_from(LostPet)
-            .where(LostPet.reward_amount.is_not(None))  # type: ignore[union-attr]
+            .where(
+                LostPet.status != LostPetStatus.ARCHIVADA,
+                LostPet.reward_amount.is_not(None),  # type: ignore[union-attr]
+            )
         ).one()
     )
     total_with_coordinates = int(
@@ -557,6 +598,7 @@ def get_admin_lost_pet_stats(*, session: Session) -> LostPetStatsRead:
             select(sa.func.count())
             .select_from(LostPet)
             .where(
+                LostPet.status != LostPetStatus.ARCHIVADA,
                 sa.cast(LostPet.latitude, sa.Float).is_not(None),
                 sa.cast(LostPet.longitude, sa.Float).is_not(None),
             )

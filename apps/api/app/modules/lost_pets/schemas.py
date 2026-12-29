@@ -126,11 +126,12 @@ def _validate_reward_amount(value: object) -> Decimal | None:
         raise ValueError("reward_amount must be a valid decimal number.") from exc
     if not dec.is_finite():
         raise ValueError("reward_amount must be a finite number.")
-    if dec <= Decimal("0"):
+    quantized = dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if quantized <= Decimal("0"):
         raise ValueError("reward_amount must be greater than 0.")
-    if dec > _MAX_REWARD_AMOUNT:
+    if quantized > _MAX_REWARD_AMOUNT:
         raise ValueError(f"reward_amount cannot exceed {_MAX_REWARD_AMOUNT}.")
-    return dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return quantized
 
 
 def _validate_photo_object_key(value: str) -> str:
@@ -349,6 +350,8 @@ class LostPetUpdateRequest(BaseModel):
     @model_validator(mode="after")
     def validate_grouped_fields(self) -> Self:
         fields_set = self.model_fields_set
+        if not fields_set:
+            raise ValueError("At least one field must be provided.")
 
         non_nullable_fields = {
             "species",

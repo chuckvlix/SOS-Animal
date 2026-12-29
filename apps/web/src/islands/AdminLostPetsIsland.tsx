@@ -207,6 +207,32 @@ export default function AdminLostPetsIsland() {
     }
   }, [selectedItem]);
 
+  // Safari fallback for closedby="any" light dismiss.
+  useEffect(() => {
+    const dialog = detailDialogRef.current;
+    if (!authorized || !dialog || "closedBy" in HTMLDialogElement.prototype) {
+      return;
+    }
+    const handleClick = (event: MouseEvent) => {
+      if (event.target !== dialog) {
+        return;
+      }
+      const rect = dialog.getBoundingClientRect();
+      const inside =
+        rect.top <= event.clientY &&
+        event.clientY <= rect.top + rect.height &&
+        rect.left <= event.clientX &&
+        event.clientX <= rect.left + rect.width;
+      if (!inside) {
+        dialog.close();
+      }
+    };
+    dialog.addEventListener("click", handleClick);
+    return () => {
+      dialog.removeEventListener("click", handleClick);
+    };
+  }, [authorized]);
+
   useEffect(() => {
     const dialog = archiveDialogRef.current;
     if (archiveTarget && dialog && !dialog.open) {
@@ -356,6 +382,8 @@ export default function AdminLostPetsIsland() {
     );
   }
 
+  const validTotal = stats ? stats.total_active + stats.total_found : 0;
+
   return (
     <div className="space-y-6">
       <section className="rounded-3xl border border-border bg-bg-surface p-6 shadow-xs sm:p-7">
@@ -405,8 +433,8 @@ export default function AdminLostPetsIsland() {
               {stats ? stats.total_active : "—"}
             </p>
             <p className="tabular-nums mt-1 mb-0 text-[11px] text-text-secondary">
-              {stats ? formatSharePercent(stats.total_active, stats.total_reported) : "—"} visibles
-              en el tablero
+              {stats ? formatSharePercent(stats.total_active, validTotal) : "—"} de reportes
+              válidos
             </p>
           </div>
 
@@ -416,7 +444,7 @@ export default function AdminLostPetsIsland() {
               {stats ? stats.total_found : "—"}
             </p>
             <p className="tabular-nums mt-1 mb-0 text-[11px] text-text-secondary">
-              {stats ? formatSharePercent(stats.total_found, stats.total_reported) : "—"} tasa de
+              {stats ? formatSharePercent(stats.total_found, validTotal) : "—"} tasa de
               reencuentro
             </p>
           </div>
@@ -751,6 +779,7 @@ export default function AdminLostPetsIsland() {
       <dialog
         ref={detailDialogRef}
         aria-labelledby="admin-lost-detail-title"
+        {...({ closedby: "any" } as Record<string, string>)}
         onClose={() => {
           if (detailDialogRef.current) {
             detailDialogRef.current.returnValue = "";

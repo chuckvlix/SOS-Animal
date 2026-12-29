@@ -48,7 +48,8 @@ function readInitialTab(): { tab: HubTab; openNew: boolean } {
 const PAGE_SIZE = 50;
 
 function redirectToLogin(): void {
-  window.location.replace(`/login?next=${encodeURIComponent("/mis-denuncias")}`);
+  const nextPath = window.location.pathname + window.location.search;
+  window.location.replace(`/login?next=${encodeURIComponent(nextPath)}`);
 }
 
 export default function CitizenComplaintsIsland() {

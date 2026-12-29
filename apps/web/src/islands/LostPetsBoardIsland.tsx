@@ -61,9 +61,12 @@ export default function LostPetsBoardIsland() {
 
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const cardsRequestIdRef = useRef(0);
+  const detailRequestIdRef = useRef(0);
 
   const loadCards = useCallback(
     async (nextSpecies: SpeciesFilter, nextSearch: string, page = 0) => {
+      const reqId = ++cardsRequestIdRef.current;
       setLoading(true);
       setErrorMessage(null);
       try {
@@ -73,17 +76,25 @@ export default function LostPetsBoardIsland() {
           limit: PAGE_SIZE + 1,
           offset: page * PAGE_SIZE,
         });
+        if (reqId !== cardsRequestIdRef.current) {
+          return;
+        }
         setHasNextPage(list.length > PAGE_SIZE);
         setCards(list.slice(0, PAGE_SIZE));
         setPageIndex(page);
       } catch (err) {
+        if (reqId !== cardsRequestIdRef.current) {
+          return;
+        }
         setErrorMessage(
           err instanceof Error && err.message
             ? err.message
             : "No se pudieron cargar los reportes de mascotas extraviadas.",
         );
       } finally {
-        setLoading(false);
+        if (reqId === cardsRequestIdRef.current) {
+          setLoading(false);
+        }
       }
     },
     [],
@@ -94,21 +105,30 @@ export default function LostPetsBoardIsland() {
   }, [loadCards]);
 
   const loadDetail = useCallback(async (petId: string) => {
+    const reqId = ++detailRequestIdRef.current;
     setDetailLoading(true);
     setDetailError(null);
     setDetail(null);
     setCopiedPhone(false);
     try {
       const result = await fetchPublicLostPetDetail(petId);
+      if (reqId !== detailRequestIdRef.current) {
+        return;
+      }
       setDetail(result);
     } catch (err) {
+      if (reqId !== detailRequestIdRef.current) {
+        return;
+      }
       setDetailError(
         err instanceof Error && err.message
           ? err.message
           : "No se pudo cargar el detalle de este reporte. Es posible que ya haya sido marcado como encontrado o retirado.",
       );
     } finally {
-      setDetailLoading(false);
+      if (reqId === detailRequestIdRef.current) {
+        setDetailLoading(false);
+      }
     }
   }, []);
 
@@ -155,6 +175,7 @@ export default function LostPetsBoardIsland() {
   };
 
   const handleCloseModal = () => {
+    detailRequestIdRef.current += 1;
     const dialog = dialogRef.current;
     if (dialog && dialog.open) {
       dialog.returnValue = "";
@@ -434,6 +455,7 @@ export default function LostPetsBoardIsland() {
         aria-labelledby="lost-pet-detail-title"
         {...({ closedby: "any" } as Record<string, string>)}
         onClose={() => {
+          detailRequestIdRef.current += 1;
           if (dialogRef.current) {
             dialogRef.current.returnValue = "";
           }
