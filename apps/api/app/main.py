@@ -12,6 +12,7 @@ from app.core.database import SessionDep
 from app.core.rate_limit import limiter, rate_limit_exceeded_handler
 from app.modules.auth.router import router as auth_router
 from app.modules.complaints.router import router as complaints_router
+from app.modules.lost_pets.router import router as lost_pets_router
 from app.modules.storage.router import router as storage_router
 
 
@@ -92,6 +93,7 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
     api_router.include_router(auth_router)
     api_router.include_router(storage_router)
     api_router.include_router(complaints_router)
+    api_router.include_router(lost_pets_router)
 
     application.include_router(api_router)
     return application

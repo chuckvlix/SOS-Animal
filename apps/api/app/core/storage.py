@@ -15,8 +15,10 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from app.core.config import get_settings
 
 PRESIGNED_UPLOAD_EXPIRY_SECONDS: int = 180
+PRESIGNED_LOST_PET_PHOTO_EXPIRY_SECONDS: int = 1800
 PENDING_EVIDENCE_PREFIX: str = "evidences/pending"
 ATTACHED_EVIDENCE_PREFIX: str = "evidences"
+LOST_PETS_PREFIX: str = "lost-pets"
 MAX_IMAGE_PIXELS: int = 25_000_000
 MAX_IMAGE_DIMENSION_PX: int = 1600
 NORMALIZED_IMAGE_JPEG_QUALITY: int = 85
@@ -330,24 +332,27 @@ def generate_presigned_download(
     *,
     object_key: str,
     bucket: str | None = None,
+    expires_in_seconds: int = PRESIGNED_UPLOAD_EXPIRY_SECONDS,
     client: S3ClientProtocol | None = None,
 ) -> PresignedDownloadResult:
-    """Generate a 180-second presigned GET URL for downloading an existing document."""
+    """Generate a presigned GET URL for downloading an existing object."""
     current_settings = get_settings()
     target_bucket = (current_settings.MINIO_BUCKET_DOCUMENTS if bucket is None else bucket).strip()
     if not target_bucket:
         raise UploadValidationError("Target document bucket must not be empty.", status_code=400)
+    if expires_in_seconds <= 0:
+        raise UploadValidationError("expires_in_seconds must be greater than 0.", status_code=400)
     clean_key = _sanitize_object_prefix(object_key)
     s3_client = client or create_s3_client(current_settings.MINIO_PUBLIC_ENDPOINT)
     download_url = s3_client.generate_presigned_url(
         ClientMethod="get_object",
         Params={"Bucket": target_bucket, "Key": clean_key},
-        ExpiresIn=PRESIGNED_UPLOAD_EXPIRY_SECONDS,
+        ExpiresIn=expires_in_seconds,
     )
     return PresignedDownloadResult(
         download_url=download_url,
         object_key=clean_key,
-        expires_in_seconds=PRESIGNED_UPLOAD_EXPIRY_SECONDS,
+        expires_in_seconds=expires_in_seconds,
     )
 
 
@@ -610,6 +615,31 @@ def resolve_attached_evidence_key(
         resolved = f"{ATTACHED_EVIDENCE_PREFIX}/{suffix}"
     else:
         resolved = clean_key
+    if target_extension is not None:
+        stem, _dot, _ext = resolved.rpartition(".")
+        if stem:
+            resolved = f"{stem}{target_extension}"
+    return resolved
+
+
+def resolve_lost_pet_photo_key(
+    object_key: str,
+    *,
+    target_extension: str | None = None,
+) -> str:
+    """Map an expiring pending upload key to a durable lost-pets object key."""
+    clean_key = _sanitize_object_prefix(object_key)
+    pending_prefix = f"{PENDING_EVIDENCE_PREFIX}/"
+    if clean_key.startswith(pending_prefix):
+        suffix = clean_key.removeprefix(pending_prefix)
+        resolved = f"{LOST_PETS_PREFIX}/{suffix}"
+    elif clean_key.startswith(f"{LOST_PETS_PREFIX}/"):
+        resolved = clean_key
+    else:
+        raise UploadValidationError(
+            "Lost pet photo key must originate from pending uploads.",
+            status_code=422,
+        )
     if target_extension is not None:
         stem, _dot, _ext = resolved.rpartition(".")
         if stem:
