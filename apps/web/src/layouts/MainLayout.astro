@@ -1,7 +1,6 @@
 ---
 import BaseHead from "../components/layout/BaseHead.astro";
 import DesktopNavbar from "../components/layout/DesktopNavbar.astro";
-import MobileBottomNav from "../components/layout/MobileBottomNav.astro";
 import MobileHeader from "../components/layout/MobileHeader.astro";
 import WebFooter from "../components/layout/WebFooter.astro";
 import "../styles/global.css";
@@ -39,8 +38,8 @@ const currentPath = Astro.url.pathname;
       class:list={[
         "flex-1",
         fullBleed
-          ? "overflow-x-clip pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] lg:pb-0"
-          : "pb-[calc(6rem+env(safe-area-inset-bottom,0px))] lg:pb-12",
+          ? "overflow-x-clip pb-0"
+          : "pb-8 lg:pb-12",
       ]}
     >
       {
@@ -55,7 +54,6 @@ const currentPath = Astro.url.pathname;
     </main>
 
     <WebFooter />
-    <MobileBottomNav currentPath={currentPath} />
 
     <script>
       const skipLink = document.querySelector<HTMLAnchorElement>(".skip-link");
