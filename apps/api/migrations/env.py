@@ -11,6 +11,7 @@ from app.modules.complaints.models import (  # noqa: F401
     ComplaintEvidence,
     OffenseCategory,
 )
+from app.modules.lost_pets.models import LostPet  # noqa: F401
 
 config = context.config
 

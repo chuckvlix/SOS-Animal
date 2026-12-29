@@ -6,6 +6,7 @@ import {
   FileText,
   Lock,
   MapPin,
+  PawPrint,
   PlusCircle,
   RefreshCw,
   Trash2,
@@ -30,16 +31,30 @@ import {
   fetchMyComplaints,
 } from "../services/complaints";
 import type { ComplaintRead, UserRead } from "../types";
+import CitizenLostPetsPanel from "./CitizenLostPetsPanel";
 
 type HistoryFilter = "ALL" | "DRAFTS" | "SUBMITTED";
+type HubTab = "denuncias" | "extravios";
+
+function readInitialTab(): { tab: HubTab; openNew: boolean } {
+  const params = new URLSearchParams(window.location.search);
+  const rawTab = params.get("tab");
+  return {
+    tab: rawTab === "extravios" ? "extravios" : "denuncias",
+    openNew: rawTab === "extravios" && params.get("action") === "new",
+  };
+}
 
 const PAGE_SIZE = 50;
 
 function redirectToLogin(): void {
-  window.location.replace(`/login?next=${encodeURIComponent("/mis-denuncias")}`);
+  const nextPath = window.location.pathname + window.location.search;
+  window.location.replace(`/login?next=${encodeURIComponent(nextPath)}`);
 }
 
 export default function CitizenComplaintsIsland() {
+  const [activeTab, setActiveTab] = useState<HubTab>(() => readInitialTab().tab);
+  const [openNewLostPet, setOpenNewLostPet] = useState<boolean>(() => readInitialTab().openNew);
   const [loading, setLoading] = useState(true);
   const [loadingPage, setLoadingPage] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -228,11 +243,19 @@ export default function CitizenComplaintsIsland() {
     }
   };
 
+  const switchTab = (nextTab: HubTab) => {
+    setActiveTab(nextTab);
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", nextTab);
+    url.searchParams.delete("action");
+    window.history.replaceState({}, "", url.toString());
+  };
+
   if (loading) {
     return (
       <div className="rounded-3xl border border-border bg-bg-surface p-8 text-center shadow-xs">
         <p className="m-0 text-sm font-medium text-text-secondary">
-          Cargando tus denuncias...
+          Cargando tu espacio ciudadano...
         </p>
       </div>
     );
@@ -244,10 +267,10 @@ export default function CitizenComplaintsIsland() {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="m-0 text-xs font-semibold uppercase tracking-wide text-primary">
-              Historial ciudadano
+              Espacio ciudadano
             </p>
             <h1 className="mt-1 mb-0 font-display text-2xl font-bold text-text-primary sm:text-3xl">
-              Mis Denuncias
+              {activeTab === "extravios" ? "Mis Mascotas Extraviadas" : "Mis Denuncias"}
             </h1>
             {user && (
               <p className="mt-1.5 mb-0 text-sm text-text-secondary">
@@ -257,16 +280,57 @@ export default function CitizenComplaintsIsland() {
             )}
           </div>
 
-          <a
-            href="/denunciar"
-            className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-xl bg-sos px-5 py-3 text-sm font-semibold text-white no-underline transition-opacity hover:opacity-95"
-          >
-            <PlusCircle aria-hidden="true" className="h-4 w-4" />
-            <span>Nueva Denuncia SOS</span>
-          </a>
+          {activeTab === "denuncias" && (
+            <a
+              href="/denunciar"
+              className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-xl bg-sos px-5 py-3 text-sm font-semibold text-white no-underline transition-opacity hover:opacity-95"
+            >
+              <PlusCircle aria-hidden="true" className="h-4 w-4" />
+              <span>Nueva Denuncia SOS</span>
+            </a>
+          )}
         </div>
 
-        <div className="mt-6 flex flex-wrap gap-2" role="group" aria-label="Filtrar mis denuncias">
+        <div
+          role="tablist"
+          aria-label="Secciones de mi cuenta"
+          className="mt-6 flex flex-wrap gap-2 border-b border-border pb-4"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "denuncias"}
+            onClick={() => switchTab("denuncias")}
+            className={[
+              "inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-xl border px-4 py-2 text-sm font-semibold transition-colors",
+              activeTab === "denuncias"
+                ? "border-primary bg-primary text-white"
+                : "border-border bg-bg-canvas text-text-secondary hover:bg-primary-soft/50 hover:text-primary",
+            ].join(" ")}
+          >
+            <FileText aria-hidden="true" className="h-4 w-4" />
+            <span>Mis Denuncias</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "extravios"}
+            onClick={() => switchTab("extravios")}
+            className={[
+              "inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-xl border px-4 py-2 text-sm font-semibold transition-colors",
+              activeTab === "extravios"
+                ? "border-primary bg-primary text-white"
+                : "border-border bg-bg-canvas text-text-secondary hover:bg-primary-soft/50 hover:text-primary",
+            ].join(" ")}
+          >
+            <PawPrint aria-hidden="true" className="h-4 w-4" />
+            <span>Mis Mascotas Extraviadas</span>
+          </button>
+        </div>
+
+        {activeTab === "denuncias" && (
+          <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Filtrar mis denuncias">
           {(
             [
               { key: "ALL", label: "Todas", count: counts.all },
@@ -296,7 +360,16 @@ export default function CitizenComplaintsIsland() {
             );
           })}
         </div>
+        )}
       </section>
+
+      {activeTab === "extravios" ? (
+        <CitizenLostPetsPanel
+          openNewOnMount={openNewLostPet}
+          onNewFormConsumed={() => setOpenNewLostPet(false)}
+        />
+      ) : (
+        <>
 
       {errorMessage && (
         <div
@@ -536,6 +609,8 @@ export default function CitizenComplaintsIsland() {
           </button>
         </div>
       </dialog>
+        </>
+      )}
     </div>
   );
 }

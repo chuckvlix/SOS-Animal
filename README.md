@@ -9,7 +9,7 @@ Monorepo de **SOS Animal**, plataforma ciudadana mantenida por la Universidad pa
 Antes de implementar funcionalidades o abrir un Pull Request, revisa:
 
 * [`AGENTS.md`](./AGENTS.md): Reglas obligatorias de arquitectura, seguridad, tipado, ramas y flujo de trabajo.
-* [`docs/PROJECT_BRIEF.md`](./docs/PROJECT_BRIEF.md): Alcance funcional, modelo de datos (4 tablas) y reglas de negocio.
+* [`docs/PROJECT_BRIEF.md`](./docs/PROJECT_BRIEF.md): Alcance funcional, modelo de datos (5 tablas) y reglas de negocio.
 * [`docs/DESIGN_GUIDE.md`](./docs/DESIGN_GUIDE.md): Sistema de diseño, *design tokens*, tipografía y lineamientos UX/UI.
 
 ---
@@ -22,7 +22,7 @@ SOS-Animal/
 │   ├── api/                 # Backend REST en FastAPI (Python 3.12+ / uv)
 │   │   ├── app/
 │   │   │   ├── core/        # Config, DB (SQLModel), JWT/Argon2, RBAC (ciudadano/admin) y Presigned URLs
-│   │   │   ├── modules/     # Dominios en BD: auth, complaints
+│   │   │   ├── modules/     # Dominios en BD: auth, complaints, lost_pets
 │   │   │   └── templates/   # Plantilla HTML/CSS del Documento de Denuncia + Anexo Fotográfico (WeasyPrint)
 │   │   ├── migrations/      # Migraciones de esquema con Alembic
 │   │   └── tests/           # Suite pytest

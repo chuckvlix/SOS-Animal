@@ -1,0 +1,12 @@
+---
+import AdminLostPetsIsland from "../../islands/AdminLostPetsIsland";
+import PanelLayout from "../../layouts/PanelLayout.astro";
+---
+
+<PanelLayout
+  title="Mascotas Extraviadas"
+  description="Estadísticas, consulta y moderación de reportes de mascotas extraviadas en SOS Animal."
+  requireAdmin={true}
+>
+  <AdminLostPetsIsland client:only="react" />
+</PanelLayout>

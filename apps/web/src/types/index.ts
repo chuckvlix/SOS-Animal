@@ -173,6 +173,100 @@ export interface ComplaintStatsRead {
   by_category: ComplaintCategoryStat[];
 }
 
+export type LostPetSpecies = "PERRO" | "GATO" | "OTRO";
+
+export type LostPetStatus = "EXTRAVIADA" | "ENCONTRADA" | "ARCHIVADA";
+
+export interface LostPetPublicCardRead {
+  id: string;
+  name: string;
+  lost_date: string;
+  lost_zone: string;
+  photo_url: string;
+  created_at: string;
+}
+
+export interface LostPetPublicDetailRead {
+  id: string;
+  species: LostPetSpecies;
+  name: string;
+  description: string;
+  lost_date: string;
+  lost_zone: string;
+  latitude: number | null;
+  longitude: number | null;
+  contact_phone: string;
+  reward_amount: number | null;
+  photo_url: string;
+  created_at: string;
+}
+
+export interface LostPetOwnerRead extends LostPetPublicDetailRead {
+  status: LostPetStatus;
+  archived_reason: string | null;
+  updated_at: string;
+  found_at: string | null;
+  archived_at: string | null;
+}
+
+export interface LostPetAdminRead extends LostPetOwnerRead {
+  user_id: string;
+  reporter_name: string;
+  reporter_email: string;
+}
+
+export interface LostPetCreateRequest {
+  species: LostPetSpecies;
+  name: string;
+  description: string;
+  lost_date: string;
+  lost_zone: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  contact_phone: string;
+  reward_amount?: number | null;
+  photo_object_key: string;
+  photo_mime_type: string;
+  photo_size_bytes: number;
+}
+
+export interface LostPetUpdateRequest {
+  species?: LostPetSpecies;
+  name?: string;
+  description?: string;
+  lost_date?: string;
+  lost_zone?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  contact_phone?: string;
+  reward_amount?: number | null;
+  photo_object_key?: string;
+  photo_mime_type?: string;
+  photo_size_bytes?: number;
+}
+
+export interface LostPetArchiveRequest {
+  reason?: string | null;
+}
+
+export interface LostPetSpeciesStatRead {
+  species: LostPetSpecies;
+  total: number;
+  active: number;
+  found: number;
+  archived: number;
+}
+
+export interface LostPetStatsRead {
+  total_reported: number;
+  total_active: number;
+  total_found: number;
+  total_archived: number;
+  total_with_reward: number;
+  total_with_coordinates: number;
+  by_species: LostPetSpeciesStatRead[];
+}
+
 export type {
   AttentionCenterItem,
   CenterSectionType,

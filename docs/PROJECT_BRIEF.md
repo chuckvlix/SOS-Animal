@@ -26,8 +26,8 @@
   * **Interactividad (Astro Islands):** Componentes de React 18/19 (`@astrojs/react`) hidratados selectivamente (`client:load` o `client:only="react"`).
   * **Mapas:** Leaflet + `react-leaflet` para ubicación de incidentes, geolocalización de veterinarias y cálculo de distancias en kilómetros.
 * **Base de Datos y Almacenamiento:**
-  * **Relacional:** PostgreSQL 16 (esquema depurado de **4 tablas**).
-  * **Objetos (Archivos de Denuncias):** Almacenamiento compatible con AWS S3 (`pgsty/silo` / MinIO en Docker) para almacenar las fotografías de evidencia (`sos-evidences`, máx. 3 fotos por denuncia) y los PDFs emitidos de denuncias (`sos-documents`).
+  * **Relacional:** PostgreSQL 16 (esquema depurado de **5 tablas**).
+  * **Objetos (Archivos de Denuncias y Extravíos):** Almacenamiento compatible con AWS S3 (`pgsty/silo` / MinIO en Docker) para almacenar las fotografías de evidencia (`sos-evidences`, máx. 3 fotos por denuncia y 1 foto normalizada sin EXIF por reporte en `lost-pets/`) y los PDFs emitidos de denuncias (`sos-documents`).
   * **Documentos Estáticos Públicos:** Los PDFs oficiales de leyes y los folletos educativos se sirven estáticamente desde `apps/web/public/docs/`.
 * **Infraestructura:** Docker y Docker Compose (`web`, `api`, `db`, `storage`, `storage-init`).
 
@@ -72,7 +72,7 @@ sos-animal-sucre/
 
 ---
 
-## 4. Modelo de Datos (Esquema de 4 Tablas en PostgreSQL)
+## 4. Modelo de Datos (Esquema de 5 Tablas en PostgreSQL)
 
 1. **`users` (Usuarios y Perfilamiento Progresivo):**
    * Campos iniciales: `id` (UUID), `full_name`, `email` (Unique), `password_hash`, `role` (`ciudadano`, `admin`), `is_active`, `created_at`.
@@ -87,6 +87,8 @@ sos-animal-sucre/
    * `id` (UUID), `tracking_code` (Unique, formato `SOS-000458-2026`, código de referencia documental generado al emitir el PDF), `user_id` (FK), `offense_category_id` (FK), `incident_date`, `incident_address`, `latitude`, `longitude`, `description` (relato de los hechos), `status` (`BORRADOR`, `ENVIADA`), `is_immutable` (Boolean), `pdf_object_key` (Key en MinIO), `created_at`, `submitted_at`.
 4. **`complaint_evidences` (Anexo Fotográfico — Máximo 3 Fotos por Denuncia):**
    * `id` (UUID), `complaint_id` (FK), `evidence_type` (`FOTO`), `object_key` (ruta en MinIO), `mime_type` (`image/jpeg`, `image/png`, `image/webp`), `file_size_bytes`, `created_at`.
+5. **`lost_pets` (Mascotas Extraviadas y Moderación):**
+   * `id` (UUID), `user_id` (FK `users.id`), `species` (`PERRO`, `GATO`, `OTRO`), `name`, `description`, `lost_date` (`DATE`), `lost_zone`, `latitude`/`longitude` (opcionales), `contact_phone`, `reward_amount` (`NUMERIC(10,2)`, opcional), `photo_object_key` (Unique, bajo `lost-pets/`), `photo_mime_type`, `photo_size_bytes`, `status` (`EXTRAVIADA`, `ENCONTRADA`, `ARCHIVADA`), `archived_reason`, `created_at`, `updated_at`, `found_at`, `archived_at`.
 
 *(Nota de arquitectura: Los Centros de Atención y Zoonosis no requieren persistencia dinámica ni CRUD en base de datos; se mantienen como catálogo tipado estático verificado en `apps/web/src/data/centers.ts` con coordenadas satelitales exactas de Sucre y fotografías oficiales).*
 
@@ -98,13 +100,15 @@ sos-animal-sucre/
    * **Público (Sin Login — Portal Ciudadano con Navbar Superior):**
      * **Portada (`/`)**: Orientación jurídica, ruta digital de 5 pasos, accesos rápidos y espacio proyectado para campañas lanzadas por la UPDS (carrusel, galería u otro formato).
      * **Centros de Atención (`/centros-de-atencion`)**: Catálogo tipado y mapa interactivo en Leaflet con dos secciones verificadas por la Universidad (1. CEMZOO y Centros de Atención Veterinaria, 2. Instituciones Públicas donde Denunciar el Maltrato Animal), con cálculo de distancia geolocalizada.
+     * **Mascotas Extraviadas (`/mascotas-extraviadas`)**: Tablero público de reportes activos (`EXTRAVIADA`). Las tarjetas muestran únicamente fotografía, nombre, fecha y zona; el detalle completo (especie, señas, teléfono/WhatsApp, recompensa opcional y pin del mapa) se consulta en un modal vía `GET /api/v1/lost-pets/{id}`. El buscador público filtra exclusivamente por especie, nombre y zona.
      * **Salud y Vacunas (`/salud-y-vacunas` — Estática)**: Calendario de vacunación recomendado para mascotas, importancia de sus controles veterinarios y salud general, y fechas aproximadas de las campañas gratuitas municipales de vacunación antirrábica y esterilización.
      * **Normativa (`/normativa` — Estática)**: Resumen ciudadano de los derechos reconocidos, el marco penal y municipal, las obligaciones de tenencia responsable y las fichas jurídicas oficiales disponibles para descarga.
    * **Protegido Ciudadano (Requiere JWT, `MainLayout.astro`):**
      * Asistente interactivo de denuncia en **5 pasos** (`/denunciar`) con Guard inmediato hacia `/login?next=/denunciar`.
-     * Historial personal (`/mis-denuncias`) para continuar borradores o volver a descargar el PDF de denuncias emitidas.
+     * Historial personal (`/mis-denuncias`) con pestañas para continuar borradores / volver a descargar PDFs de denuncias y gestionar los reportes propios de **Mascotas Extraviadas** (crear, editar mientras siga `EXTRAVIADA` y marcar como `ENCONTRADA`).
    * **Protegido Superadministrador (Exclusivo rol `admin`, `PanelLayout.astro` con Sidebar Izquierdo):**
      * `/panel/denuncias`: Registro histórico y estadístico de las denuncias generadas en la plataforma (conteo por tipo/modalidad, consulta de casos y descarga de PDFs).
+     * `/panel/mascotas-extraviadas`: Estadísticas de reportes activos, encontrados y archivados por moderación (separados para no inflar reencuentros), desglose por especie, consulta de detalles, archivado con motivo opcional y eliminación definitiva.
      * `/panel/usuarios`: Listado de usuarios registrados y asignación del rol `admin`.
      * *Campañas UPDS (Módulo proyectado):* CRUD en el panel administrativo para que usuarios `admin` publiquen y gestionen campañas de la universidad visibles en la landing.
    * **Lineamientos Abiertos de Evolución (Libertad Creativa por Módulo):**

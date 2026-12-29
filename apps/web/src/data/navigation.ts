@@ -24,14 +24,21 @@ export const NAV_ITEMS: readonly NavItem[] = [
   {
     label: "Centros de Atención",
     desktopLabel: "Centros de Atención",
-    mobileLabel: "Centros",
+    mobileLabel: "Centros de Atención",
     href: "/centros-de-atencion",
     icon: "map",
   },
   {
+    label: "Mascotas Extraviadas",
+    desktopLabel: "Mascotas Extraviadas",
+    mobileLabel: "Mascotas Extraviadas",
+    href: "/mascotas-extraviadas",
+    icon: "paw",
+  },
+  {
     label: "Salud y Vacunas",
     desktopLabel: "Salud y Vacunas",
-    mobileLabel: "Salud",
+    mobileLabel: "Salud y Vacunas",
     href: "/salud-y-vacunas",
     icon: "health",
   },
@@ -51,38 +58,39 @@ export const DESKTOP_NAV_ITEMS: readonly NavItem[] = NAV_ITEMS.filter(
 export const SOS_NAV_ITEM: NavItem = {
   label: "Denunciar SOS",
   desktopLabel: "Denunciar SOS",
-  mobileLabel: "SOS",
+  mobileLabel: "Denunciar SOS",
   href: "/denunciar",
   icon: "sos",
   isSos: true,
 };
 
+export const INFO_NAV_ITEM: NavItem = {
+  label: "Información",
+  desktopLabel: "Información",
+  mobileLabel: "Información",
+  href: "/informacion",
+  icon: "info",
+};
+
+export const MOBILE_BURGER_NAV_ITEMS: readonly NavItem[] = [
+  ...DESKTOP_NAV_ITEMS,
+  INFO_NAV_ITEM,
+];
+
 export const AUTH_COMPLAINTS_NAV_ITEM: NavItem = {
   label: "Mis Denuncias",
   desktopLabel: "Mis Denuncias",
-  mobileLabel: "Casos",
+  mobileLabel: "Mis Denuncias y Extravíos",
   href: "/mis-denuncias",
   icon: "cases",
 };
-
-// Mobile bottom bar displays the 5 primary destinations with SOS elevated in the center.
-const MOBILE_NAV_ORDER: readonly string[] = [
-  "/",
-  "/centros-de-atencion",
-  "/denunciar",
-  "/salud-y-vacunas",
-  "/normativa",
-];
-
-export const MOBILE_NAV_ITEMS: readonly NavItem[] = MOBILE_NAV_ORDER
-  .map((href) => NAV_ITEMS.find((item) => item.href === href))
-  .filter((item): item is NavItem => item !== undefined);
 
 export const FOOTER_LINK_GROUPS: readonly FooterLinkGroup[] = [
   {
     title: "Servicios Públicos",
     links: [
       { label: "Centros de Atención", href: "/centros-de-atencion" },
+      { label: "Mascotas Extraviadas", href: "/mascotas-extraviadas" },
       { label: "Salud y Vacunas", href: "/salud-y-vacunas" },
       { label: "Normativa", href: "/normativa" },
       { label: "Información", href: "/informacion" },
@@ -92,7 +100,7 @@ export const FOOTER_LINK_GROUPS: readonly FooterLinkGroup[] = [
     title: "Denuncias y Marco Legal",
     links: [
       { label: "Denunciar Maltrato o Biocidio", href: "/denunciar" },
-      { label: "Mis Denuncias Emitidas", href: "/mis-denuncias" },
+      { label: "Mis Denuncias y Extravíos", href: "/mis-denuncias" },
       { label: "Normativa y Derechos Vigentes", href: "/normativa" },
     ],
   },

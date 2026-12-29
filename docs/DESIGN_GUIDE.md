@@ -94,25 +94,26 @@ Se combinan dos familias tipográficas gratuitas de Google Fonts para equilibrar
 La plataforma separa claramente la experiencia del **Portal Ciudadano** (`MainLayout.astro`, sin sidebar lateral) del **Panel Universitario de Administración** (`PanelLayout.astro`, con sidebar fijo a la izquierda exclusivo para el superadministrador `admin`).
 
 ### 4.1 Destinos de Navegación Global (Portal Ciudadano)
-1. **Inicio** (`Home` -> `/`): Portada informativa con acceso directo SOS, ruta digital de 5 pasos, servicios ciudadanos, marco jurídico y espacio abierto para sección de campañas UPDS (carrusel, galería u otro formato) y bloque opcional "Sobre nosotros".
+1. **Inicio** (`Home` -> `/`): Portada informativa con acceso directo SOS, ruta digital de 5 pasos, bloque promocional de Mascotas Extraviadas (antes de *"¿Qué necesitas hacer hoy?"*), servicios ciudadanos, marco jurídico y bloque institucional UPDS.
 2. **Centros de Atención** (`MapPin` -> `/centros-de-atencion`): Mapa interactivo con filtros (CEMZOO, clínicas 24h, urgencias) y cálculo de distancia.
-3. **Salud y Vacunas** (`Heart` -> `/salud-y-vacunas`): Página estática con calendario de vacunación recomendado para mascotas, importancia de controles de salud y fechas aproximadas de campañas municipales gratuitas de vacunación antirrábica y esterilización.
-4. **Normativa** (`Scale` -> `/normativa`): Página estática que unifica normativa vigente, derechos reconocidos, tenencia responsable, sanciones y descarga de leyes y fichas educativas.
-5. **Denunciar SOS** (`ShieldAlert` -> `/denunciar`): Asistente interactivo en **5 pasos** para generar el **Documento de Denuncia** en PDF con Anexo Fotográfico. Destacado con acento `--color-sos` (`#E11D48`).
-6. **Mis Denuncias** (`FileText` -> `/mis-denuncias`): Visible cuando el ciudadano cuenta con sesión autenticada activa; permite retomar borradores y descargar los PDFs generados.
+3. **Mascotas Extraviadas** (`PawPrint` -> `/mascotas-extraviadas`): Tablero público de reportes activos con tarjetas mínimas (foto, nombre, fecha y zona) y modal de detalles (especie, señas, contacto, recompensa opcional y mapa opcional). Buscador público limitado a especie, nombre y zona.
+4. **Salud y Vacunas** (`Heart` -> `/salud-y-vacunas`): Página estática con calendario de vacunación recomendado para mascotas, importancia de controles de salud y fechas aproximadas de campañas municipales gratuitas de vacunación antirrábica y esterilización.
+5. **Normativa** (`Scale` -> `/normativa`): Página estática que unifica normativa vigente, derechos reconocidos, tenencia responsable, sanciones y descarga de leyes y fichas educativas.
+6. **Denunciar SOS** (`ShieldAlert` -> `/denunciar`): Asistente interactivo en **5 pasos** para generar el **Documento de Denuncia** en PDF con Anexo Fotográfico. Destacado con acento `--color-sos` (`#E11D48`).
+7. **Mis Denuncias y Extravíos** (`FileText` -> `/mis-denuncias`): Visible cuando el ciudadano cuenta con sesión autenticada activa; incluye pestañas para retomar borradores/descargar PDFs y gestionar reportes propios de mascotas extraviadas.
+8. **Información** (`Info` -> `/informacion`): Accesible desde el footer en escritorio y desde el menú hamburguesa en móvil.
 *(Nota de flexibilidad: El espacio institucional "Sobre nosotros" —explicando que la plataforma es iniciativa de la UPDS junto con nombres o contactos de los desarrolladores— puede implementarse como una pestaña/página independiente o como una sección al final de la landing principal `/`, según el criterio del responsable del módulo).*
 
 ### 4.2 Adaptación por Dispositivo y Rol
 
 #### Portal Ciudadano (`MainLayout.astro`)
 * **Vista Web / Escritorio (`>= 1024px`):**
-  * **Barra Superior Fija (`sticky top-0`):** Contiene el logotipo `SOS Animal` (y opcionalmente el logo UPDS si se ubica en header), los enlaces informativos principales acompañados de sus **mismos íconos que en móvil** (`Inicio`, `Centros de Atención`, `Salud y Vacunas`, `Normativa`), el acceso condicional `Mis Denuncias` (con sesión activa), el botón explícito **`Cerrar sesión`** (con texto visible) y el botón destacado `Denunciar SOS`.
+  * **Barra Superior Fija (`sticky top-0`):** Contiene el logotipo `SOS Animal`, los 5 enlaces principales (`Inicio`, `Centros de Atención`, `Mascotas Extraviadas`, `Salud y Vacunas`, `Normativa`), el acceso condicional `Mis Denuncias` (con sesión activa), el botón explícito **`Cerrar sesión`** y el botón destacado `Denunciar SOS`. `Información` permanece en el footer y en el menú móvil.
   * **Pie de Página Web (`WebFooter`):** Visible en escritorio (`>= 1024px`) con identidad de marca, respaldo/logo UPDS si se ubica aquí, insignia de jurisdicción (`Sucre, Bolivia`), enlaces de servicio público e instituciones receptoras.
   * **En el Flujo de Denuncia (`/denunciar`):**
     * *Todos los pasos (Columna única centrada):* Diseño uniforme sin bloques laterales de Sustento Legal ni Resumen; en el Paso 1 la **Ficha Jurídica** se muestra debajo de la selección de modalidad y antes del botón **Continuar**.
 * **Vista Móvil y Tablet (`< 1024px`):**
-  * **Header Superior (`sticky top-0`):** Isotipo + nombre `SOS Animal` a la izquierda; controles de sesión (`Casos`, **`Cerrar sesión`**) a la derecha.
-  * **Bottom Navigation Bar Fija:** 5 ítems fijos (`Inicio`, `Mapa`, botón central elevado `SOS`, `Salud`, `Leyes`).
+  * **Header Superior (`sticky top-0`):** Isotipo + nombre `SOS Animal` a la izquierda; botón **Menú** (hamburguesa) a la derecha que abre un *drawer* nativo `<dialog>` con deslizamiento táctil, todos los enlaces (incluidos `Mascotas Extraviadas`, `Información` y `Denunciar SOS`) y los controles de sesión (`Ingresar`/`Crear cuenta` o `Mis Denuncias y Extravíos`, `Panel Admin` y **`Cerrar sesión`**). Se elimina la barra inferior fija para evitar saturación.
   * **Ergonomía y No Saturación en Móvil:** En `/denunciar`, usar divulgación progresiva (tarjetas interactivas colapsables para el mini-mapa opcional y resumen legal compacto) para que ningún paso requiera scroll excesivo.
 
 #### Panel Universitario (`PanelLayout.astro` — Exclusivo Superadministrador `admin`)
@@ -120,6 +121,7 @@ La plataforma separa claramente la experiencia del **Portal Ciudadano** (`MainLa
   * Identidad `SOS Animal · Panel Institucional` + badge `Sucre, Bolivia`.
   * Menú vertical:
     * **Registro de Denuncias (`/panel/denuncias`)**: Observatorio histórico y estadístico de denuncias generadas (métricas por tipo/modalidad y descarga de PDFs).
+    * **Mascotas Extraviadas (`/panel/mascotas-extraviadas`)**: Estadísticas de reportes activos, encontrados y archivados por moderación, desglose por especie y acciones para archivar o eliminar.
     * **Gestión de Usuarios (`/panel/usuarios`)**: Listado de cuentas y asignación del rol `admin`.
     * **Campañas UPDS (Módulo futuro):** CRUD para que los administradores publiquen y gestionen las campañas institucionales mostradas en la landing.
   * Acceso `Volver al Portal Ciudadano` (`/`) y botón explícito **`Cerrar sesión`** con texto visible tanto en la barra superior del panel como en el pie del sidebar.
