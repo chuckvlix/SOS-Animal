@@ -1,6 +1,6 @@
-FROM node:26-alpine AS builder
+FROM node:26.15.1-alpine AS builder
 
-RUN npm install -g pnpm@11.17.0
+RUN npm install -g pnpm@11.29.1
 
 WORKDIR /app
 
@@ -18,7 +18,7 @@ ENV PUBLIC_API_URL=${PUBLIC_API_URL} \
 
 RUN pnpm --filter @sos-animal/web build
 
-FROM nginx:1.27-alpine
+FROM nginx:1.30-alpine
 
 COPY apps/web/nginx.conf /etc/nginx/nginx.conf
 COPY --from=builder /app/apps/web/dist /usr/share/nginx/html
