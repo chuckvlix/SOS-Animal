@@ -8,6 +8,17 @@ resolution-markers = [
     "python_full_version < '3.13'",
 ]
 
+[manifest]
+constraints = [
+    { name = "botocore", specifier = ">=1.45.10" },
+    { name = "pydantic", specifier = ">=2.14.4" },
+    { name = "python-multipart", specifier = ">=0.0.37" },
+    { name = "sqlalchemy", specifier = ">=2.1.10" },
+    { name = "starlette", specifier = ">=1.11.2" },
+    { name = "urllib3", specifier = ">=2.8.1" },
+    { name = "uvicorn", specifier = ">=0.58.0" },
+]
+
 [[package]]
 name = "agent-detector"
 version = "2.0.0"
@@ -2017,23 +2028,23 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "alembic", specifier = ">=1.20.1" },
-    { name = "boto3", specifier = ">=1.44.2" },
+    { name = "boto3", specifier = ">=1.45.10" },
     { name = "fastapi", extras = ["standard"], specifier = ">=0.170.4" },
     { name = "pillow", specifier = ">=13.0.0" },
-    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.9" },
-    { name = "pwdlib", extras = ["argon2"], specifier = ">=0.3.1" },
-    { name = "pydantic-settings", specifier = ">=2.16.3" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.11" },
+    { name = "pwdlib", extras = ["argon2"], specifier = ">=0.4.2" },
+    { name = "pydantic-settings", specifier = ">=2.16.4" },
     { name = "pyjwt", specifier = ">=2.15.1" },
     { name = "slowapi", specifier = ">=0.1.10" },
-    { name = "sqlmodel", specifier = ">=0.0.50" },
+    { name = "sqlmodel", specifier = ">=0.0.59" },
     { name = "weasyprint", specifier = ">=70.0" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "httpx", specifier = ">=0.28.1" },
+    { name = "httpx", specifier = ">=0.29.0" },
     { name = "pytest", specifier = ">=9.2.0" },
-    { name = "ruff", specifier = ">=0.17.5" },
+    { name = "ruff", specifier = ">=0.17.8" },
 ]
 
 [[package]]

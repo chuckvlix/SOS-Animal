@@ -7,11 +7,10 @@ allowBuilds:
   sharp: true
 
 minimumReleaseAgeExclude:
-  - '@astrojs/markdown-satteri@0.4.10'
-  - '@astrojs/vite-plugin-astro@0.1.3'
-  - astro@7.4.12 || 7.5.5
+  - astro@7.5.5
   - '@astrojs/runtime@0.1.7'
 
+# Temporary security overrides until svgo/css-select bump their upstream ranges
 overrides:
   domutils: '>=4.1.2'
   css-what: '>=8.1.0'
