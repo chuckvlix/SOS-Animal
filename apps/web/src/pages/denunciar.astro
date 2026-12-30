@@ -1,0 +1,14 @@
+---
+import ComplaintWizardIsland from "../islands/ComplaintWizardIsland";
+import MainLayout from "../layouts/MainLayout.astro";
+---
+
+<MainLayout
+  title="Denunciar Maltrato o Biocidio"
+  description="Asistente guiado en 5 pasos para generar un Documento de Denuncia por maltrato animal o biocidio en Sucre, Bolivia."
+>
+  <Fragment slot="head">
+    <script is:inline src="/scripts/auth-guard.js" data-guard="citizen" data-fallback="/login?next=%2Fdenunciar"></script>
+  </Fragment>
+  <ComplaintWizardIsland client:only="react" />
+</MainLayout>

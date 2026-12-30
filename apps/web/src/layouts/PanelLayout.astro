@@ -1,0 +1,66 @@
+---
+import BaseHead from "../components/layout/BaseHead.astro";
+import PanelHeaderIsland from "../islands/PanelHeaderIsland";
+import "../styles/global.css";
+
+interface Props {
+  title: string;
+  description?: string;
+  requireAdmin?: boolean;
+}
+
+const {
+  title,
+  description = "Panel institucional de gestión de denuncias y administración de SOS Animal (Sucre, Bolivia).",
+  requireAdmin = false,
+} = Astro.props;
+
+const currentPath = Astro.url.pathname;
+---
+
+<!DOCTYPE html>
+<html lang="es">
+  <BaseHead title={title} description={description}>
+    <script is:inline src="/scripts/auth-guard.js" data-guard="admin" data-fallback="/login"></script>
+  </BaseHead>
+  <body class="min-h-dvh bg-bg-canvas text-text-primary antialiased">
+    <a href="#main-content" class="skip-link visually-hidden">
+      Saltar al contenido principal
+    </a>
+
+    <div class="flex min-h-dvh flex-col lg:grid lg:grid-cols-[17.5rem_minmax(0,1fr)] lg:grid-rows-[auto_1fr]">
+      <PanelHeaderIsland client:only="react" currentPath={currentPath} requireAdmin={requireAdmin} />
+
+      <main id="main-content" class="min-w-0 flex-1 lg:col-start-2 lg:row-start-2">
+        <div class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          <slot />
+        </div>
+      </main>
+    </div>
+
+    <script>
+      const skipLink = document.querySelector<HTMLAnchorElement>(".skip-link");
+      skipLink?.addEventListener("click", (event) => {
+        const heading = document.querySelector<HTMLElement>("#main-content h1");
+        const fallback = document.getElementById("main-content");
+        const target = heading ?? fallback;
+        if (!target) {
+          return;
+        }
+        event.preventDefault();
+        if (!target.hasAttribute("tabindex")) {
+          target.setAttribute("tabindex", "-1");
+          target.addEventListener(
+            "blur",
+            () => {
+              target.removeAttribute("tabindex");
+            },
+            { once: true },
+          );
+        }
+        target.scrollIntoView({ block: "start" });
+        target.focus({ preventScroll: true });
+      });
+    </script>
+  </body>
+</html>

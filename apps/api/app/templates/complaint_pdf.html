@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>Documento de Denuncia</title>
+    <style>
+      @page {
+        size: 21.6cm 33cm;
+        margin: 3.5cm 2cm 2cm 3.5cm;
+      }
+
+      body {
+        font-family: "Times New Roman", "Liberation Serif", Georgia, serif;
+        color: #111827;
+        font-size: 11.5pt;
+        line-height: 1.55;
+        margin: 0;
+        text-align: justify;
+      }
+
+      .authority-header {
+        font-weight: 700;
+        text-transform: uppercase;
+        text-align: left;
+        margin: 0 0 14px 0;
+      }
+
+      .suma-block {
+        text-align: right;
+        margin: 0 0 18px 0;
+      }
+
+      .suma-title {
+        font-weight: 700;
+        margin: 0 0 4px 0;
+      }
+
+      .otrosies-heading {
+        font-weight: 700;
+        margin: 0;
+      }
+
+      p {
+        margin: 0 0 12px 0;
+      }
+
+      .section {
+        margin-top: 16px;
+        margin-bottom: 12px;
+      }
+
+      .section-title {
+        font-size: 11.5pt;
+        font-weight: 700;
+        margin: 0 0 8px 0;
+        text-align: left;
+      }
+
+      .preserve-text {
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+
+      .party-list {
+        margin: 0 0 10px 0;
+        padding-left: 22px;
+      }
+
+      .party-list li {
+        margin-bottom: 4px;
+      }
+
+      .justice-line {
+        font-weight: 700;
+        text-align: center;
+        margin: 18px 0;
+      }
+
+      .otrosi-block {
+        margin-bottom: 12px;
+      }
+
+      .date-line {
+        text-align: right;
+        margin: 24px 0 44px 0;
+      }
+
+      .signature-block {
+        text-align: center;
+        margin-top: 12px;
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+
+      .signature-line {
+        display: inline-block;
+        min-width: 240px;
+        border-top: 1px solid #111827;
+        padding-top: 6px;
+      }
+
+      .signature-name {
+        font-weight: 700;
+        margin: 0;
+      }
+
+      .signature-ci {
+        margin: 2px 0 0 0;
+      }
+
+      .signature-role {
+        font-weight: 700;
+        margin: 2px 0 0 0;
+      }
+
+      .photo-annex {
+        page-break-before: always;
+        break-before: page;
+        margin-top: 6px;
+      }
+
+      .annex-subtitle {
+        font-size: 10.5pt;
+        color: #374151;
+        margin: 0 0 14px 0;
+        text-align: left;
+      }
+
+      .photo-card {
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        padding: 10px;
+        margin: 0 0 14px 0;
+        background-color: #f8fafc;
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+
+      .photo-card img {
+        display: block;
+        max-width: 100%;
+        max-height: 215px;
+        width: auto;
+        height: auto;
+        margin: 0 auto;
+        border-radius: 4px;
+      }
+
+      .photo-caption {
+        margin-top: 8px;
+        font-size: 9.5pt;
+        color: #475569;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <p class="authority-header">{{ authority_header }}</p>
+      <div class="suma-block">
+        <p class="suma-title">Denuncia por {{ offense_crime_label }}</p>
+        <p class="otrosies-heading">{{ otrosies_heading }}</p>
+      </div>
+    </header>
+
+    <p>
+      <strong>{{ full_name }}</strong>, mayor de edad, con cédula de identidad N°
+      <strong>{{ ci_display }}</strong>, vecino(a) de esta ciudad, con domicilio real en
+      <strong>{{ address }}</strong>, y hábil por derecho, presentándome ante su autoridad con
+      respeto expongo y pido:
+    </p>
+
+    <section class="section">
+      <h2 class="section-title">I. RELACIÓN FÁCTICA. -</h2>
+      <p class="preserve-text">{{ description }}</p>
+      <p>
+        El hecho se produjo en fecha <strong>{{ incident_date_long }}</strong> en
+        <strong>{{ incident_address }}</strong>.
+      </p>
+      {% if latitude is not none and longitude is not none %}
+      <p>
+        Coordenadas GPS de referencia: Latitud <strong>{{ latitude }}</strong>, Longitud
+        <strong>{{ longitude }}</strong>.
+      </p>
+      {% endif %}
+    </section>
+
+    <section class="section">
+      <h2 class="section-title">II. ANIMAL(ES) AFECTADO(S). -</h2>
+      <p class="preserve-text">{{ animal_description }}</p>
+    </section>
+
+    <section class="section">
+      <h2 class="section-title">III. PRESUNTO RESPONSABLE. -</h2>
+      {% if accused_parties %}
+        {% if accused_parties|length == 1 %}
+          {% set person = accused_parties[0] %}
+          <p>
+            <strong>{{ person.full_name }}</strong>{% if person.address %}, con domicilio en {{ person.address }}{% else %}, con domicilio desconocido{% endif %}.
+          </p>
+        {% else %}
+          <ol class="party-list">
+            {% for person in accused_parties %}
+            <li>
+              <strong>{{ person.full_name }}</strong>{% if person.address %}, con domicilio en {{ person.address }}{% else %}, con domicilio desconocido{% endif %}.
+            </li>
+            {% endfor %}
+          </ol>
+        {% endif %}
+      {% else %}
+      <p>Autor o autores por identificar.</p>
+      {% endif %}
+    </section>
+
+    <section class="section">
+      <h2 class="section-title">IV. FUNDAMENTACIÓN LEGAL. -</h2>
+      {% if legal_basis_paragraphs %}
+        {% for paragraph in legal_basis_paragraphs %}
+        <p>{{ paragraph }}</p>
+        {% endfor %}
+      {% else %}
+        <p>{{ legal_basis }}</p>
+      {% endif %}
+    </section>
+
+    <section class="section">
+      <h2 class="section-title">V. PETITORIO. -</h2>
+      <p>
+        Por lo expuesto y al amparo de los Arts. 284 y 285 del Código de Procedimiento Penal y del
+        Art. 5, parágrafo I, inciso d, de la Ley N° 700, formulo <strong>DENUNCIA</strong> en contra
+        de <strong>{{ accused_petitorio_text }}</strong> por el presunto delito de
+        <strong>{{ offense_crime_label }}</strong>, tipificado y sancionado por el
+        <strong>{{ penal_article_label }} del Código Penal</strong>, solicitando a su autoridad
+        admitir la presente denuncia y disponer el inicio de la investigación.
+      </p>
+      <p class="justice-line">Justicia</p>
+    </section>
+
+    <section class="section">
+      {% for otrosi in otrosies %}
+        <div class="otrosi-block">
+          {% if otrosi.kind == "EVIDENCE" %}
+          <p>
+            <strong>Otrosí {{ otrosi.number }} ({{ otrosi.title }}). -</strong> Me permito adjuntar
+            {{ otrosi.count }} fotografía(s) del hecho descrito (ver Anexo Fotográfico).
+          </p>
+          {% elif otrosi.kind == "WITNESSES" %}
+          <p>
+            <strong>Otrosí {{ otrosi.number }} ({{ otrosi.title }}). -</strong> Conforme a ley,
+            ofrezco en calidad de testigo(s) a:
+          </p>
+          <ul class="party-list">
+            {% for witness in otrosi["items"] %}
+            <li>{{ witness.full_name }}, vecino(a) de esta ciudad y hábil por derecho.</li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <p>
+            <strong>Otrosí {{ otrosi.number }} ({{ otrosi.title }}). -</strong> Declaro bajo
+            juramento que los hechos descritos corresponden a lo que personalmente observé,
+            asumiendo las responsabilidades que la ley establece en caso de denuncia falsa.
+          </p>
+          {% endif %}
+        </div>
+      {% endfor %}
+    </section>
+
+    <p class="date-line">Sucre, {{ document_date_long }}.</p>
+
+    <div class="signature-block">
+      <div class="signature-line">
+        <p class="signature-name">{{ full_name }}</p>
+        <p class="signature-ci">C.I. N° {{ ci_display }}</p>
+        <p class="signature-role">DENUNCIANTE</p>
+      </div>
+    </div>
+
+    {% if photo_annex %}
+    <section class="photo-annex">
+      <h2 class="section-title">ANEXO FOTOGRÁFICO</h2>
+      <p class="annex-subtitle">
+        Evidencias fotográficas adjuntas al hecho denunciado ({{ photo_annex|length }} imagen(es)).
+      </p>
+      {% for photo in photo_annex %}
+      <figure class="photo-card">
+        <img src="{{ photo.image_url or photo.data_uri }}" alt="Fotografía {{ loop.index }} de {{ photo_annex|length }}" />
+        <figcaption class="photo-caption">
+          Fotografía {{ loop.index }} de {{ photo_annex|length }} · {{ photo.mime_type }}
+        </figcaption>
+      </figure>
+      {% endfor %}
+    </section>
+    {% endif %}
+  </body>
+</html>

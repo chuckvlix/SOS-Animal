@@ -1,0 +1,79 @@
+---
+import { COMMUNITY_HIGHLIGHTS } from "../../data/landing";
+import type { CommunityHighlight } from "../../types/ui";
+import Icon from "../ui/Icon.astro";
+import SectionDivider from "../ui/SectionDivider.astro";
+
+interface Props {
+  items?: readonly CommunityHighlight[];
+  heading?: string;
+  description?: string;
+}
+
+const {
+  items = COMMUNITY_HIGHLIGHTS,
+  heading = "¿Qué necesitas hacer hoy?",
+  description = "Ya sea que estés en una emergencia o solo quieras informarte mejor, encuentra en un solo lugar las herramientas clave para defender y cuidar a los animales en nuestra ciudad.",
+} = Astro.props;
+---
+
+{
+  items.length > 0 && (
+    <section class="relative bg-gradient-to-b from-primary-soft/40 via-primary-soft/20 to-secondary-soft/30">
+      <SectionDivider variant="wave-asymmetric" position="top" class="text-bg-surface" />
+      <div class="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8 lg:py-16">
+        <div class="mx-auto mb-6 max-w-3xl text-center">
+        <h2 class="mt-0 font-display text-2xl font-bold text-text-primary lg:text-3xl">
+          {heading}
+        </h2>
+        <p class="mt-2 mb-4 text-sm leading-relaxed text-text-secondary sm:text-base">
+          {description}
+        </p>
+      </div>
+
+      <ul class="m-0 grid list-none gap-6 p-0 md:grid-cols-3">
+        {
+          items.map((item) => (
+              <li class="flex min-w-0">
+                <article class="flex w-full flex-col rounded-2xl border border-border bg-bg-surface shadow-xs transition-shadow hover:shadow-sm">
+                  <div class="overflow-hidden rounded-t-2xl bg-bg-canvas">
+                    <img
+                      src={item.image.src}
+                      alt={item.image.alt}
+                      width={item.image.width}
+                      height={item.image.height}
+                      loading="lazy"
+                      decoding="async"
+                      class="aspect-[16/10] w-full object-cover"
+                    />
+                  </div>
+
+                  <div class="flex flex-1 flex-col p-5">
+                    <h3 class="mt-0 font-display text-lg font-semibold text-text-primary">
+                      {item.title}
+                    </h3>
+
+                    <p class="mt-1.5 text-sm leading-relaxed text-text-secondary">
+                      {item.description}
+                    </p>
+
+                    <div class="mt-auto pt-4">
+                      <a
+                        href={item.href}
+                        class="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-primary no-underline hover:text-primary-hover"
+                      >
+                        <span>{item.ctaLabel}</span>
+                        <Icon name="arrow-right" class="h-4 w-4" />
+                      </a>
+                    </div>
+                  </div>
+                </article>
+              </li>
+          ))
+        }
+      </ul>
+      </div>
+      <SectionDivider variant="wave-gentle" flip class="text-bg-surface" />
+    </section>
+  )
+}

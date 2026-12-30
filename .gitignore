@@ -23,6 +23,7 @@ dist/
 # Test artifacts & generated PDFs
 *.pdf
 !docs/*.pdf
+!apps/web/public/docs/campanas/*.pdf
 
 # OS & Editors
 .DS_Store
@@ -32,3 +33,6 @@ Thumbs.db
 
 # Docker local volumes
 docker-data/
+
+# Local ODD task notes
+odd/

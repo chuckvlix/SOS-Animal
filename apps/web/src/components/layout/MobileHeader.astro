@@ -1,0 +1,17 @@
+---
+import MobileMenuIsland from "../../islands/MobileMenuIsland";
+import BrandLockup from "../brand/BrandLockup.astro";
+
+interface Props {
+  currentPath?: string;
+}
+
+const { currentPath = Astro.url.pathname } = Astro.props;
+---
+
+<header
+  class="mobile-header-safe sticky top-0 z-30 flex min-h-14 items-center justify-between gap-3 border-b border-border bg-bg-surface/95 backdrop-blur-sm lg:hidden"
+>
+  <BrandLockup size="sm" class="shrink-0" />
+  <MobileMenuIsland client:load currentPath={currentPath} />
+</header>

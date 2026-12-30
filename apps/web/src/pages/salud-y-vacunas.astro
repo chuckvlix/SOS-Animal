@@ -1,0 +1,272 @@
+---
+import PageBanner from "../components/layout/PageBanner.astro";
+import Icon from "../components/ui/Icon.astro";
+import SectionDivider from "../components/ui/SectionDivider.astro";
+import { RESPONSIBLE_TUTOR_OBLIGATIONS } from "../data/animalRights";
+import MainLayout from "../layouts/MainLayout.astro";
+
+interface GuideCard {
+  title: string;
+  description: string;
+  image: string;
+  pdf: string;
+  alt: string;
+  width: number;
+  height: number;
+}
+
+const downloadButtonClass =
+  "mt-2.5 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-primary px-3.5 py-2 text-sm font-semibold text-white no-underline transition-colors hover:bg-primary-hover";
+
+const vaccinationGuides: readonly GuideCard[] = [
+  {
+    title: "¿Por qué es importante vacunar?",
+    description:
+      "Conoce cómo funcionan las vacunas, qué enfermedades previenen y qué cuidados acompañan cada dosis.",
+    image: "/docs/campanas/importancia-vacunacion.jpeg",
+    pdf: "/docs/campanas/importancia-vacunacion.pdf",
+    alt: "Cartilla informativa sobre la importancia de vacunar a perros y gatos.",
+    width: 1152,
+    height: 768,
+  },
+  {
+    title: "Cartilla de vacunación canina",
+    description: "Esquema por edades, dosis iniciales y refuerzos recomendados para perros.",
+    image: "/docs/campanas/cartilla-vacunacion-canina.jpeg",
+    pdf: "/docs/campanas/cartilla-vacunacion-canina.pdf",
+    alt: "Cartilla de vacunación canina con espacios para registrar vacunas y controles.",
+    width: 1152,
+    height: 768,
+  },
+  {
+    title: "Cartilla de vacunación felina",
+    description: "Esquema por edades, dosis iniciales y refuerzos recomendados para gatos.",
+    image: "/docs/campanas/cartilla-vacunacion-felina.png",
+    pdf: "/docs/campanas/cartilla-vacunacion-felina.pdf",
+    alt: "Cartilla de vacunación felina con espacios para registrar vacunas y controles.",
+    width: 1024,
+    height: 768,
+  },
+];
+
+const sterilizationGuide: GuideCard = {
+  title: "Esterilización de perros y gatos",
+  description: "Beneficios médicos, edad sugerida y cuidados previos y posteriores a la cirugía.",
+  image: "/docs/campanas/cartilla-esterilizacion.jpeg",
+  pdf: "/docs/campanas/cartilla-esterilizacion.pdf",
+  alt: "Cartilla informativa sobre la esterilización de perros y gatos.",
+  width: 1152,
+  height: 768,
+};
+
+const familyGuides: readonly GuideCard[] = [
+  {
+    title: "Los animalitos también son familia",
+    description:
+      "Material didáctico ilustrado para enseñar a niños hábitos de cuidado, alimentación segura y respeto hacia las mascotas.",
+    image: "/docs/derechos/cartilla-ninos.jpeg",
+    pdf: "/docs/derechos/cartilla-ninos.pdf",
+    alt: "Cartilla educativa ilustrada para niños sobre el cuidado y respeto hacia los animales.",
+    width: 1600,
+    height: 1066,
+  },
+  {
+    title: "Cartilla de vacunación para mascotas",
+    description: "Formato práctico para anotar vacunas aplicadas, desparasitaciones y próximas fechas de control.",
+    image: "/docs/campanas/cartilla-vacunacion-mascotas.png",
+    pdf: "/docs/campanas/cartilla-vacunacion-mascotas.pdf",
+    alt: "Cartilla de vacunación con calendarios para un gato y un perro.",
+    width: 1152,
+    height: 768,
+  },
+];
+---
+
+<MainLayout
+  title="Salud y Vacunas"
+  description="Guías prácticas sobre vacunación preventiva por edades, esterilización, educación en familia y obligaciones de tenencia responsable para perros y gatos en Sucre."
+  fullBleed
+>
+  <PageBanner
+    title="Salud, Cuidado Preventivo y Vacunación"
+    description="Cuidar a una mascota empieza con información clara y prevención oportuna. Revisa el esquema de vacunación por edades, los beneficios de la esterilización, el rol de la familia en la tenencia responsable y tus obligaciones como tutor."
+  >
+    <div
+      slot="aside"
+      class="w-full max-w-lg shrink-0 overflow-hidden rounded-2xl border-4 border-bg-surface bg-bg-canvas shadow-sm lg:w-[32rem]"
+    >
+      <img
+        src="/images/community-campaigns.webp"
+        alt="Gatito rubio y cachorro golden retriever sostenidos juntos con cariño"
+        width="736"
+        height="414"
+        fetchpriority="high"
+        decoding="async"
+        class="block aspect-[16/10] w-full object-cover"
+      />
+    </div>
+  </PageBanner>
+
+  <section aria-labelledby="vaccination-section" class="relative bg-bg-surface">
+    <div class="mx-auto max-w-6xl space-y-7 px-4 py-10 sm:px-6 sm:py-12 lg:px-8 lg:py-14">
+      <div>
+        <h2 id="vaccination-section" class="mt-0 font-display text-xl font-bold text-text-primary sm:text-2xl">
+          Vacunación preventiva y esquema por edades
+        </h2>
+        <p class="mt-3 mb-4 text-sm leading-relaxed text-text-secondary sm:text-base">
+          Vacunar a tiempo es la medida más efectiva y accesible para proteger la vida de tu mascota frente a
+          enfermedades graves y altamente contagiosas, como el parvovirus, el moquillo y la
+          rabia. Al inmunizar a tu mascota no solo evitas sufrimiento y tratamientos costosos de emergencia, sino que
+          también cortas cadenas de transmisión que ponen en riesgo a otros animales y a toda la comunidad.
+        </p>
+        <p class="mt-0 mb-4 text-sm leading-relaxed text-text-secondary sm:text-base">
+          Las defensas que necesita cada animal cambian según su etapa de crecimiento. En estas cartillas descargables puedes consultar el porqué de cada
+          vacuna y el calendario recomendado por especie, siempre complementado con la evaluación de un médico
+          veterinario.
+        </p>
+      </div>
+
+      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {
+          vaccinationGuides.map((guide) => (
+            <article class="flex flex-col overflow-hidden rounded-2xl border border-border bg-bg-surface shadow-xs">
+              <div class="border-b border-border bg-bg-canvas p-2.5">
+                <img
+                  src={guide.image}
+                  alt={guide.alt}
+                  width={guide.width}
+                  height={guide.height}
+                  loading="lazy"
+                  decoding="async"
+                  class="h-36 w-full rounded-lg object-contain"
+                />
+                <a href={guide.pdf} download class={downloadButtonClass}>
+                  <span>Descargar PDF</span>
+                  <Icon name="cases" class="h-4 w-4 shrink-0" />
+                </a>
+              </div>
+              <div class="flex-1 p-4">
+                <h3 class="mt-0 font-display text-base font-semibold text-text-primary">{guide.title}</h3>
+                <p class="mt-1 mb-0 text-sm leading-relaxed text-text-secondary">{guide.description}</p>
+              </div>
+            </article>
+          ))
+        }
+      </div>
+    </div>
+    <SectionDivider variant="wave-asymmetric" class="text-bg-canvas" />
+  </section>
+
+  <section
+    aria-labelledby="sterilization"
+    class="relative bg-gradient-to-b from-bg-canvas via-primary-soft/25 to-bg-canvas"
+  >
+    <div class="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-12 lg:px-8 lg:py-14">
+      <div class="grid items-start gap-8 lg:grid-cols-12">
+        <div class="lg:col-span-8">
+          <h2 id="sterilization" class="mt-0 font-display text-xl font-bold text-text-primary sm:text-2xl">
+            La importancia de la esterilización
+          </h2>
+          <p class="mt-3 mb-4 text-sm leading-relaxed text-text-secondary sm:text-base">
+            Esterilizar a perros y gatos es una decisión responsable que mejora su calidad y esperanza de
+            vida. En las hembras previene infecciones uterinas potencialmente mortales y reduce de forma significativa la
+            aparición de tumores mamarios; en los machos disminuye problemas prostáticos, marcaje excesivo, ansiedad por
+            celo, escapes del domicilio y peleas con otros animales en la vía pública.
+          </p>
+          <p class="mt-0 mb-4 text-sm leading-relaxed text-text-secondary sm:text-base">
+            La esterilización es la herramienta más ética y sostenible para controlar
+            la sobrepoblación animal y evitar que camadas no deseadas terminen en situación de calle,
+            desnutrición o abandono. El momento ideal para la cirugía varía según la edad, el peso y el estado general
+            de salud de cada mascota, por lo que es fundamental realizar una valoración veterinaria previa y seguir los
+            cuidados postoperatorios indicados.
+          </p>
+        </div>
+
+        <article class="flex w-full max-w-xs flex-col overflow-hidden rounded-2xl border border-border bg-bg-surface shadow-xs lg:col-span-4 lg:justify-self-end">
+          <div class="border-b border-border bg-bg-canvas p-2.5">
+            <img
+              src={sterilizationGuide.image}
+              alt={sterilizationGuide.alt}
+              width={sterilizationGuide.width}
+              height={sterilizationGuide.height}
+              loading="lazy"
+              decoding="async"
+              class="h-36 w-full rounded-lg object-contain"
+            />
+            <a href={sterilizationGuide.pdf} download class={downloadButtonClass}>
+              <span>Descargar PDF</span>
+              <Icon name="cases" class="h-4 w-4 shrink-0" />
+            </a>
+          </div>
+          <div class="flex-1 p-4">
+            <h3 class="mt-0 font-display text-base font-semibold text-text-primary">{sterilizationGuide.title}</h3>
+            <p class="mt-1 mb-0 text-sm leading-relaxed text-text-secondary">{sterilizationGuide.description}</p>
+          </div>
+        </article>
+      </div>
+    </div>
+    <SectionDivider variant="wave-gentle" flip class="text-bg-surface" />
+  </section>
+
+  <section
+    aria-labelledby="family-education"
+    class="relative bg-gradient-to-b from-bg-surface via-secondary-soft/30 to-bg-surface"
+  >
+    <div class="mx-auto max-w-6xl space-y-7 px-4 py-10 sm:px-6 sm:py-12 lg:px-8 lg:py-14">
+      <div>
+        <h2 id="family-education" class="mt-0 font-display text-xl font-bold text-text-primary sm:text-2xl">
+          Educación en familia y obligaciones del tutor
+        </h2>
+        <p class="mt-3 mb-4 text-sm leading-relaxed text-text-secondary sm:text-base">
+          El cuidado de un animal de compañía se construye cada día en el hogar. Involucrar a niñas, niños y personas adultas en rutinas de alimentación adecuada, higiene, juego respetuoso, paseo seguro y visitas preventivas al
+          veterinario fomenta la empatía y previene accidentes o conductas de maltrato desde edades tempranas.
+        </p>
+        <p class="mt-0 mb-4 text-sm leading-relaxed text-text-secondary sm:text-base">
+          Educar en familia también significa asumir que tener una mascota conlleva deberes legales y ciudadanos durante
+          toda su vida. La Ley Municipal N.º 252/2022 de Sucre establece compromisos concretos que toda familia tutora debe garantizar:
+        </p>
+        <ul class="m-0 list-none space-y-2.5 p-0 text-sm leading-relaxed text-text-secondary sm:text-base">
+          {RESPONSIBLE_TUTOR_OBLIGATIONS.map((obligation) => (
+            <li class="flex items-start gap-2.5">
+              <span
+                aria-hidden="true"
+                class="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-secondary-soft text-secondary-text sm:mt-[3px]"
+              >
+                <Icon name="check" class="h-3.5 w-3.5" />
+              </span>
+              <span>{obligation}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div class="mx-auto grid max-w-2xl gap-4 sm:grid-cols-2">
+        {
+          familyGuides.map((guide) => (
+            <article class="flex flex-col overflow-hidden rounded-2xl border border-border bg-bg-surface shadow-xs">
+              <div class="border-b border-border bg-bg-canvas p-2.5">
+                <img
+                  src={guide.image}
+                  alt={guide.alt}
+                  width={guide.width}
+                  height={guide.height}
+                  loading="lazy"
+                  decoding="async"
+                  class="h-36 w-full rounded-lg object-contain"
+                />
+                <a href={guide.pdf} download class={downloadButtonClass}>
+                  <span>Descargar PDF</span>
+                  <Icon name="cases" class="h-4 w-4 shrink-0" />
+                </a>
+              </div>
+              <div class="flex-1 p-4">
+                <h3 class="mt-0 font-display text-base font-semibold text-text-primary">{guide.title}</h3>
+                <p class="mt-1 mb-0 text-sm leading-relaxed text-text-secondary">{guide.description}</p>
+              </div>
+            </article>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+</MainLayout>

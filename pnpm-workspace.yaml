@@ -1,0 +1,16 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+allowBuilds:
+  esbuild: true
+  sharp: true
+
+minimumReleaseAgeExclude:
+  - astro@7.5.5
+  - '@astrojs/runtime@0.1.7'
+
+# Temporary security overrides until svgo/css-select bump their upstream ranges
+overrides:
+  domutils: '>=4.1.2'
+  css-what: '>=8.1.0'

@@ -1,0 +1,50 @@
+[project]
+name = "sos-animal-api"
+version = "0.1.0"
+description = "Backend REST API for SOS Animal (LegalTech platform for animal protection in Sucre, Bolivia)"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.20.1",
+    "boto3>=1.45.10",
+    "fastapi[standard]>=0.170.4",
+    "pillow>=13.0.0",
+    "psycopg[binary]>=3.3.11",
+    "pwdlib[argon2]>=0.4.2",
+    "pydantic-settings>=2.16.4",
+    "pyjwt>=2.15.1",
+    "slowapi>=0.1.10",
+    "sqlmodel>=0.0.59",
+    "weasyprint>=70.0",
+]
+
+[tool.uv]
+constraint-dependencies = [
+    "starlette>=1.11.2",
+    "uvicorn>=0.58.0",
+    "urllib3>=2.8.1",
+    "python-multipart>=0.0.37",
+    "sqlalchemy>=2.1.10",
+    "pydantic>=2.14.4",
+    "botocore>=1.45.10",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+"migrations/versions/*.py" = ["E501"]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]

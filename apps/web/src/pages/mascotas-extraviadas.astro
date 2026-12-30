@@ -1,0 +1,33 @@
+---
+import PageBanner from "../components/layout/PageBanner.astro";
+import Icon from "../components/ui/Icon.astro";
+import LostPetsBoardIsland from "../islands/LostPetsBoardIsland";
+import MainLayout from "../layouts/MainLayout.astro";
+---
+
+<MainLayout
+  title="Mascotas Extraviadas"
+  description="Consulta reportes activos de mascotas extraviadas en Sucre, Bolivia, o publica un reporte desde tu cuenta para ayudar a reunirlas con sus familias."
+  fullBleed
+>
+  <PageBanner
+    title="Mascotas Extraviadas en Sucre"
+    description="Explora los reportes activos en nuestra ciudad. Abre cada tarjeta para ver las señas particulares, el teléfono de contacto y la ubicación aproximada."
+  >
+    <div slot="aside" class="shrink-0 self-start lg:self-center">
+      <a
+        href="/mis-denuncias?tab=extravios&action=new"
+        class="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-full bg-bg-surface px-5 py-2.5 text-sm font-semibold text-primary no-underline shadow-xs transition-colors hover:bg-primary-soft"
+      >
+        <Icon name="paw" class="h-4 w-4" />
+        <span>Reportar mascota extraviada</span>
+      </a>
+    </div>
+  </PageBanner>
+
+  <section class="bg-bg-canvas">
+    <div class="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
+      <LostPetsBoardIsland client:only="react" />
+    </div>
+  </section>
+</MainLayout>

@@ -1,0 +1,12 @@
+---
+import AdminComplaintsTrayIsland from "../../islands/AdminComplaintsTrayIsland";
+import PanelLayout from "../../layouts/PanelLayout.astro";
+---
+
+<PanelLayout
+  title="Registro Histórico y Estadístico"
+  description="Observatorio histórico y estadístico de Documentos de Denuncia emitidos en SOS Animal."
+  requireAdmin={true}
+>
+  <AdminComplaintsTrayIsland client:only="react" />
+</PanelLayout>

@@ -1,0 +1,37 @@
+---
+interface Props {
+  title: string;
+  description?: string;
+}
+
+const { title, description } = Astro.props;
+const hasAside = Astro.slots.has("aside");
+---
+
+<header
+  class="relative border-b border-border/60 bg-gradient-to-b from-primary-soft/50 via-bg-surface to-secondary-soft/25"
+>
+  <div class="mx-auto max-w-6xl px-4 py-7 sm:px-6 sm:py-9 lg:px-8 lg:py-10">
+    <div
+      class:list={[
+        hasAside && "flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between lg:gap-10",
+      ]}
+    >
+      <div class:list={["min-w-0", hasAside ? "flex-1 max-w-3xl" : "max-w-4xl"]}>
+        <h1 class="m-0 font-display text-2xl font-bold leading-tight text-text-primary sm:text-3xl">
+          {title}
+        </h1>
+
+        {
+          description && (
+            <p class="mt-4 mb-0 text-sm leading-relaxed text-text-secondary sm:mt-5 sm:text-base">
+              {description}
+            </p>
+          )
+        }
+      </div>
+
+      {hasAside && <slot name="aside" />}
+    </div>
+  </div>
+</header>

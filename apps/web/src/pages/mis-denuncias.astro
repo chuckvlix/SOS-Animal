@@ -1,0 +1,14 @@
+---
+import CitizenComplaintsIsland from "../islands/CitizenComplaintsIsland";
+import MainLayout from "../layouts/MainLayout.astro";
+---
+
+<MainLayout
+  title="Mis Denuncias y Extravíos"
+  description="Consulta tus borradores y Documentos de Denuncia en PDF, y gestiona tus reportes de mascotas extraviadas."
+>
+  <Fragment slot="head">
+    <script is:inline src="/scripts/auth-guard.js" data-guard="citizen" data-fallback="/login?next=%2Fmis-denuncias"></script>
+  </Fragment>
+  <CitizenComplaintsIsland client:only="react" />
+</MainLayout>

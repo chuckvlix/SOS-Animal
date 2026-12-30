@@ -1,0 +1,22 @@
+---
+import BaseHead from "../../components/layout/BaseHead.astro";
+import "../../styles/global.css";
+---
+
+<!DOCTYPE html>
+<html lang="es">
+  <BaseHead
+    title="Redirigiendo al Panel"
+    description="Redirección institucional del panel de SOS Animal."
+  >
+    <script is:inline src="/scripts/auth-guard.js" data-guard="panel-index" data-fallback="/"></script>
+  </BaseHead>
+  <body class="flex min-h-dvh items-center justify-center bg-bg-canvas p-6 text-text-primary">
+    <p class="text-sm font-medium text-text-secondary">
+      Redirigiendo al Panel Institucional...{" "}
+      <a href="/panel/denuncias" class="font-semibold text-primary underline">
+        Continuar
+      </a>
+    </p>
+  </body>
+</html>

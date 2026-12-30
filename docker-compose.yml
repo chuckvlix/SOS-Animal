@@ -1,0 +1,158 @@
+services:
+  db:
+    image: postgres:16.16-alpine
+    container_name: sos_animal_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-sos_animal}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sos_animal_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-sos_animal_db}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-sos_animal} -d ${POSTGRES_DB:-sos_animal_db}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  storage:
+    image: pgsty/silo:RELEASE.2026-12-26T00-00-00Z
+    container_name: sos_animal_storage
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin_dev_password}
+      MINIO_API_CORS_ALLOW_ORIGIN: ${MINIO_API_CORS_ALLOW_ORIGIN:-http://localhost:4321}
+    ports:
+      - "${MINIO_BIND_HOST:-127.0.0.1}:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  storage-init:
+    image: pgsty/mc:RELEASE.2026-12-26T00-00-00Z
+    container_name: sos_animal_storage_init
+    depends_on:
+      storage:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin_dev_password}
+      MINIO_API_ACCESS_KEY: ${MINIO_API_ACCESS_KEY:-sos-api-storage}
+      MINIO_API_SECRET_KEY: ${MINIO_API_SECRET_KEY:-sos_api_dev_storage_secret}
+      MINIO_BUCKET_EVIDENCES: ${MINIO_BUCKET_EVIDENCES:-sos-evidences}
+      MINIO_BUCKET_DOCUMENTS: ${MINIO_BUCKET_DOCUMENTS:-sos-documents}
+    entrypoint:
+      - /bin/sh
+      - -euc
+      - |
+        attempt=1
+        until mc alias set local http://storage:9000 "$${MINIO_ROOT_USER}" "$${MINIO_ROOT_PASSWORD}"; do
+          if [ "$${attempt}" -ge 15 ]; then
+            echo "Failed to configure storage alias after $${attempt} attempts." >&2
+            exit 1
+          fi
+          attempt=$$((attempt + 1))
+          echo "Waiting for storage..."
+          sleep 2
+        done
+        mc mb --ignore-existing "local/$${MINIO_BUCKET_EVIDENCES}"
+        mc mb --ignore-existing "local/$${MINIO_BUCKET_DOCUMENTS}"
+        ilm_rules=$$(mc ilm rule list --json "local/$${MINIO_BUCKET_EVIDENCES}" 2>/dev/null || true)
+        case "$${ilm_rules}" in
+          *evidences/pending/*) ;;
+          *)
+            mc ilm rule add --prefix "evidences/pending/" --expire-days 1 "local/$${MINIO_BUCKET_EVIDENCES}"
+            ;;
+        esac
+        cat >/tmp/sos-api-rw.json <<EOF
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": ["s3:GetBucketLocation", "s3:ListBucket"],
+              "Resource": [
+                "arn:aws:s3:::$${MINIO_BUCKET_EVIDENCES}",
+                "arn:aws:s3:::$${MINIO_BUCKET_DOCUMENTS}"
+              ]
+            },
+            {
+              "Effect": "Allow",
+              "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+              "Resource": [
+                "arn:aws:s3:::$${MINIO_BUCKET_EVIDENCES}/*",
+                "arn:aws:s3:::$${MINIO_BUCKET_DOCUMENTS}/*"
+              ]
+            }
+          ]
+        }
+        EOF
+        mc admin policy create local sos-api-rw /tmp/sos-api-rw.json
+        mc admin user add local "$${MINIO_API_ACCESS_KEY}" "$${MINIO_API_SECRET_KEY}"
+        mc admin policy attach local sos-api-rw --user "$${MINIO_API_ACCESS_KEY}"
+
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    container_name: sos_animal_api
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-sos_animal}:${POSTGRES_PASSWORD:-sos_animal_dev_password}@db:5432/${POSTGRES_DB:-sos_animal_db}
+      MINIO_ACCESS_KEY: ${MINIO_API_ACCESS_KEY:-sos-api-storage}
+      MINIO_SECRET_KEY: ${MINIO_API_SECRET_KEY:-sos_api_dev_storage_secret}
+      MINIO_ENDPOINT: http://storage:9000
+      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-http://localhost:9000}
+      MINIO_BUCKET_EVIDENCES: ${MINIO_BUCKET_EVIDENCES:-sos-evidences}
+      MINIO_BUCKET_DOCUMENTS: ${MINIO_BUCKET_DOCUMENTS:-sos-documents}
+      MINIO_USE_SSL: ${MINIO_USE_SSL:-false}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env or environment before running compose}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-60}
+      CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:4321"]}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      storage-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./apps/api/app:/app/app
+      - ./apps/api/migrations:/app/migrations
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8000/api/v1}
+        PUBLIC_STORAGE_URL: ${MINIO_PUBLIC_ENDPOINT:-http://localhost:9000}
+    container_name: sos_animal_web
+    restart: unless-stopped
+    environment:
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8000/api/v1}
+      PUBLIC_STORAGE_URL: ${MINIO_PUBLIC_ENDPOINT:-http://localhost:9000}
+    ports:
+      - "4321:4321"
+    depends_on:
+      api:
+        condition: service_started
+
+volumes:
+  postgres_data:
+  minio_data:

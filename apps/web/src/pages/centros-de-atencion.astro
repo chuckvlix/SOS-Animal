@@ -1,0 +1,22 @@
+---
+import PageBanner from "../components/layout/PageBanner.astro";
+import CentersMapIsland from "../islands/CentersMapIsland";
+import MainLayout from "../layouts/MainLayout.astro";
+---
+
+<MainLayout
+  title="Centros de Atención"
+  description="Directorio georreferenciado y mapa interactivo de CEMZOO, centros de atención veterinaria e instituciones públicas donde denunciar el maltrato animal en Sucre, Bolivia."
+  fullBleed
+>
+  <PageBanner
+    title="Centros de Atención Veterinaria y Lugares de Denuncia"
+    description="En Sucre existen centros donde puedes denunciar actos de maltrato animal, así como lugares donde pueden recibir atención veterinaria de emergencia o cuidado médico."
+  />
+
+  <section class="bg-bg-canvas">
+    <div class="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
+      <CentersMapIsland client:only="react" />
+    </div>
+  </section>
+</MainLayout>
