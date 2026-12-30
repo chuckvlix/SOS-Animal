@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:16.16-alpine
     container_name: sos_animal_db
     restart: unless-stopped
     environment:
@@ -22,7 +22,7 @@ services:
       retries: 10
 
   storage:
-    image: pgsty/silo:RELEASE.2026-11-12T00-00-00Z
+    image: pgsty/silo:RELEASE.2026-12-26T00-00-00Z
     container_name: sos_animal_storage
     restart: unless-stopped
     command: server /data --console-address ":9001"
@@ -43,7 +43,7 @@ services:
       start_period: 5s
 
   storage-init:
-    image: pgsty/mc:RELEASE.2026-11-12T00-00-00Z
+    image: pgsty/mc:RELEASE.2026-12-26T00-00-00Z
     container_name: sos_animal_storage_init
     depends_on:
       storage:

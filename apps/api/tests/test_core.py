@@ -526,3 +526,151 @@ def test_minio_service_credentials_override_root_fallback(
         assert creds.access_key == "sos-api-service"
         assert creds.secret_key == "super-scoped-service-secret"
     get_settings.cache_clear()
+
+
+def test_migration_0002_postgresql_guards_constraint_drops(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Migration 0002 guards constraint drops in PostgreSQL SQL and round-trips on SQLite."""
+    import importlib
+
+    from alembic.operations import Operations
+    from alembic.runtime.migration import MigrationContext
+
+    migration_0001 = importlib.import_module("migrations.versions.0001_initial_schema")
+    migration_0002 = importlib.import_module("migrations.versions.0002_university_scope_5tables")
+
+    upgrade_buf = io.StringIO()
+    pg_upgrade_ctx = MigrationContext.configure(
+        url="postgresql+psycopg://",
+        opts={"as_sql": True, "output_buffer": upgrade_buf},
+    )
+    with Operations.context(pg_upgrade_ctx):
+        monkeypatch.setattr(migration_0002, "op", Operations(pg_upgrade_ctx))
+        migration_0002.upgrade()
+    upgrade_sql = upgrade_buf.getvalue()
+
+    assert "ALTER TABLE users DROP CONSTRAINT IF EXISTS userrole" in upgrade_sql
+    assert "ALTER TABLE complaints DROP CONSTRAINT IF EXISTS complaintstatus" in upgrade_sql
+    assert "ALTER TABLE complaint_evidences DROP CONSTRAINT IF EXISTS evidencetype" in upgrade_sql
+    assert (
+        "ALTER TABLE users ADD CONSTRAINT userrole CHECK (role IN ('ciudadano', 'admin'))"
+        in upgrade_sql
+    )
+    assert (
+        "ALTER TABLE complaints ADD CONSTRAINT complaintstatus "
+        "CHECK (status IN ('BORRADOR', 'ENVIADA'))" in upgrade_sql
+    )
+    assert (
+        "ALTER TABLE complaint_evidences ADD CONSTRAINT evidencetype "
+        "CHECK (evidence_type IN ('FOTO'))" in upgrade_sql
+    )
+
+    downgrade_buf = io.StringIO()
+    pg_downgrade_ctx = MigrationContext.configure(
+        url="postgresql+psycopg://",
+        opts={"as_sql": True, "output_buffer": downgrade_buf},
+    )
+    with Operations.context(pg_downgrade_ctx):
+        monkeypatch.setattr(migration_0002, "op", Operations(pg_downgrade_ctx))
+        migration_0002.downgrade()
+    downgrade_sql = downgrade_buf.getvalue()
+
+    assert "ALTER TABLE complaint_evidences DROP CONSTRAINT IF EXISTS evidencetype" in downgrade_sql
+    assert "ALTER TABLE complaints DROP CONSTRAINT IF EXISTS complaintstatus" in downgrade_sql
+    assert "ALTER TABLE users DROP CONSTRAINT IF EXISTS userrole" in downgrade_sql
+    assert "ADD CONSTRAINT" not in downgrade_sql
+
+    engine = create_engine("sqlite://")
+    with engine.begin() as conn:
+        ctx = MigrationContext.configure(conn)
+        with Operations.context(ctx):
+            monkeypatch.setattr(migration_0001, "op", Operations(ctx))
+            migration_0001.upgrade()
+
+        user_id = str(uuid4())
+        complaint_id = str(uuid4())
+        foto_id = str(uuid4())
+        video_id = str(uuid4())
+        now_iso = datetime.now(UTC).isoformat()
+
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO users (id, full_name, email, password_hash, role, is_active, created_at)
+                VALUES (:id, 'Test User', 'test@example.com', 'hash', 'gestor_cemzoo', 1, :now)
+                """
+            ),
+            {"id": user_id, "now": now_iso},
+        )
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO offense_categories (id, main_type, subtype_name, legal_basis)
+                VALUES (1, 'MALTRATO', 'Test subtype', 'Ley 700')
+                """
+            )
+        )
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO complaints (
+                    id, user_id, offense_category_id, incident_date, incident_address,
+                    description, status, is_immutable, created_at
+                )
+                VALUES (
+                    :id, :user_id, 1, :now, 'Calle 1',
+                    'Test description', 'EN_ATENCION_CEMZOO', 0, :now
+                )
+                """
+            ),
+            {"id": complaint_id, "user_id": user_id, "now": now_iso},
+        )
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO complaint_evidences (
+                    id, complaint_id, evidence_type, object_key,
+                    mime_type, file_size_bytes, created_at
+                )
+                VALUES
+                    (:foto_id, :complaint_id, 'FOTO', 'evidences/f.jpg', 'image/jpeg', 123, :now),
+                    (:video_id, :complaint_id, 'VIDEO', 'evidences/v.mp4', 'video/mp4', 456, :now)
+                """
+            ),
+            {
+                "foto_id": foto_id,
+                "video_id": video_id,
+                "complaint_id": complaint_id,
+                "now": now_iso,
+            },
+        )
+
+        with Operations.context(ctx):
+            monkeypatch.setattr(migration_0002, "op", Operations(ctx))
+            migration_0002.upgrade()
+
+    inspector = sa.inspect(engine)
+    tables_after_upgrade = set(inspector.get_table_names())
+    assert "campaigns" not in tables_after_upgrade
+    assert "legal_norms" not in tables_after_upgrade
+
+    with engine.connect() as conn:
+        role = conn.execute(sa.text("SELECT role FROM users")).scalar_one()
+        status = conn.execute(sa.text("SELECT status FROM complaints")).scalar_one()
+        evidence_types = conn.execute(
+            sa.text("SELECT evidence_type FROM complaint_evidences")
+        ).scalars().all()
+    assert role == "ciudadano"
+    assert status == "ENVIADA"
+    assert evidence_types == ["FOTO"]
+
+    with engine.begin() as conn:
+        ctx = MigrationContext.configure(conn)
+        with Operations.context(ctx):
+            monkeypatch.setattr(migration_0002, "op", Operations(ctx))
+            migration_0002.downgrade()
+
+    tables_after_downgrade = set(sa.inspect(engine).get_table_names())
+    assert "campaigns" in tables_after_downgrade
+    assert "legal_norms" in tables_after_downgrade

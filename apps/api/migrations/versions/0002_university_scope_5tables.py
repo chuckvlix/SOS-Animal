@@ -39,15 +39,17 @@ def upgrade() -> None:
 
     bind = op.get_bind()
     if bind.dialect.name == "postgresql":
-        op.drop_constraint("userrole", "users", type_="check")
+        op.execute(sa.text("ALTER TABLE users DROP CONSTRAINT IF EXISTS userrole"))
         op.create_check_constraint("userrole", "users", "role IN ('ciudadano', 'admin')")
 
-        op.drop_constraint("complaintstatus", "complaints", type_="check")
+        op.execute(sa.text("ALTER TABLE complaints DROP CONSTRAINT IF EXISTS complaintstatus"))
         op.create_check_constraint(
             "complaintstatus", "complaints", "status IN ('BORRADOR', 'ENVIADA')"
         )
 
-        op.drop_constraint("evidencetype", "complaint_evidences", type_="check")
+        op.execute(
+            sa.text("ALTER TABLE complaint_evidences DROP CONSTRAINT IF EXISTS evidencetype")
+        )
         op.create_check_constraint("evidencetype", "complaint_evidences", "evidence_type IN ('FOTO')")
 
 
@@ -55,26 +57,11 @@ def downgrade() -> None:
     """Restore campaigns and legal_norms tables and prior enum constraints."""
     bind = op.get_bind()
     if bind.dialect.name == "postgresql":
-        op.drop_constraint("evidencetype", "complaint_evidences", type_="check")
-        op.create_check_constraint(
-            "evidencetype",
-            "complaint_evidences",
-            "evidence_type IN ('FOTO', 'VIDEO', 'DOCUMENTO')",
+        op.execute(
+            sa.text("ALTER TABLE complaint_evidences DROP CONSTRAINT IF EXISTS evidencetype")
         )
-
-        op.drop_constraint("complaintstatus", "complaints", type_="check")
-        op.create_check_constraint(
-            "complaintstatus",
-            "complaints",
-            "status IN ('BORRADOR', 'ENVIADA', 'EN_ATENCION_CEMZOO', 'CERRADA')",
-        )
-
-        op.drop_constraint("userrole", "users", type_="check")
-        op.create_check_constraint(
-            "userrole",
-            "users",
-            "role IN ('ciudadano', 'gestor_cemzoo', 'admin')",
-        )
+        op.execute(sa.text("ALTER TABLE complaints DROP CONSTRAINT IF EXISTS complaintstatus"))
+        op.execute(sa.text("ALTER TABLE users DROP CONSTRAINT IF EXISTS userrole"))
 
     op.create_table(
         "legal_norms",

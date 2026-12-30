@@ -2,7 +2,7 @@
   "name": "sos-animal-monorepo",
   "version": "0.1.0",
   "private": true,
-  "packageManager": "pnpm@11.17.0",
+  "packageManager": "pnpm@11.29.1",
   "scripts": {
     "dev:web": "pnpm --filter @sos-animal/web dev",
     "build:web": "pnpm --filter @sos-animal/web build",
